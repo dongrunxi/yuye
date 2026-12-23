@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#050914" />
+  <meta name="description" content="霓虹雨夜 NEON RAIN —— 一座用 Three.js 实时生成的赛博朋克雨夜城市。拖拽旋转、滚轮缩放，从任意角度探索。" />
+  <title>霓虹雨夜 NEON RAIN · 赛博城市</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050b18'/%3E%3Cpath d='M32 8 56 32 32 56 8 32Z' fill='none' stroke='%236cecff' stroke-width='3'/%3E%3Cpath d='M18 36c5-11 11-16 19-16 4 0 7 2 9 5-3 8-8 14-16 14-4 0-8-1-11-4l-3 6' fill='none' stroke='%23f2fbff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="is-loading">
+  <main id="app">
+    <div id="stage" aria-label="可拖拽旋转的赛博朋克城市三维场景"></div>
+
+    <div class="screen-shade" aria-hidden="true"></div>
+    <i class="corner corner-tl" aria-hidden="true"></i>
+    <i class="corner corner-tr" aria-hidden="true"></i>
+    <i class="corner corner-bl" aria-hidden="true"></i>
+    <i class="corner corner-br" aria-hidden="true"></i>
+
+    <header class="hud hud-top">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 42 42" fill="none">
+            <path d="M21 2.5 39.5 21 21 39.5 2.5 21 21 2.5Z" stroke="currentColor" stroke-width="1.1"/>
+            <path d="M12 23.5c3.2-6.6 7-9.6 12-9.6 2.6 0 4.4 1 6 2.6-1.5 5.4-5 9.4-10.3 9.4-2.4 0-4.4-.8-6.4-2.4l-1.3 3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M27 16.6c.8 1.5.6 3-.4 4.4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
+            <circle cx="21" cy="21" r="2.2" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="eyebrow"><span class="pulse-dot"></span>SECTOR 08 · NIGHT CITY · 2088</div>
+          <h1>霓虹雨夜<span>NEON RAIN</span></h1>
+        </div>
+      </div>
+
+      <nav class="top-actions" aria-label="场景控制">
+        <a class="icon-btn" href="./admin.html" aria-label="打开物件管理台" title="物件管理台 · 逐件检查场景里的物品">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.4 20 8v8l-8 4.6L4 16V8l8-4.6Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4 8l8 4.6L20 8M12 12.6v9" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M16.4 3.2h4.4v4.4M20.8 3.2l-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+        <button id="btn-reset" class="icon-btn" type="button" aria-label="重置视角" title="重置视角">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 4.5V9H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="切换全屏" title="切换全屏">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M9 4.5H4.5V9M15 4.5h4.5V9M9 19.5H4.5V15M15 19.5h4.5V15" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button id="btn-info" class="icon-btn" type="button" aria-label="关于场景" title="关于场景">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.5"/><path d="M12 10.7v5.1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="7.8" r="1" fill="currentColor"/></svg>
+        </button>
+      </nav>
+    </header>
+
+    <aside class="hud rail rail-left" aria-hidden="true">
+      <span class="rail-line"></span>
+      <span class="rail-text">永不停歇的雨</span>
+      <span class="rail-index">08 / 24H</span>
+    </aside>
+
+    <aside class="hud rail rail-right" aria-hidden="true">
+      <span class="rail-meta">RAIN&nbsp;&nbsp;98%</span>
+      <span class="rail-meta">VIS&nbsp;&nbsp;1.2KM</span>
+      <span class="rail-line"></span>
+    </aside>
+
+    <footer class="hud hud-bottom">
+      <div class="telemetry">
+        <div class="coord">N 31°14′ <span>E 121°29′</span></div>
+        <div class="status"><span class="live-dot"></span>LIVE RAINFALL · 23:48</div>
+      </div>
+
+      <div class="hint" id="hint">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="7" y="3.5" width="10" height="17" rx="5" stroke="currentColor" stroke-width="1.4"/><path d="M12 6.5v3.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span><b>拖拽</b> 旋转视角</span><i></i><span><b>滚轮</b> 缩放</span><i></i><span><b>右键</b> 平移</span>
+      </div>
+
+      <div class="presets" role="group" aria-label="预设视角">
+        <span class="presets-label">VIEW</span>
+        <button class="preset-btn is-active" type="button" data-view="street">街景</button>
+        <button class="preset-btn" type="button" data-view="skyline">天际线</button>
+        <button class="preset-btn" type="button" data-view="aerial">俯瞰</button>
+      </div>
+    </footer>
+
+    <div class="view-tag" id="view-tag" aria-hidden="true">
+      <span class="view-tag-line"></span>
+      <span id="view-tag-text">CAM_01 · STREET LEVEL</span>
+    </div>
+
+    <div id="loading" role="status" aria-live="polite">
+      <div class="loader-grid" aria-hidden="true"></div>
+      <div class="loader-inner">
+        <div class="loader-kicker"><span>PROCEDURAL WEBGL</span><span>THREE.JS</span></div>
+        <div class="loader-title">正在构建<br /><em>霓虹雨夜</em></div>
+        <div class="loader-bar"><i></i></div>
+        <div class="loader-meta"><span id="loader-step">INITIALIZING CITY GRID</span><span id="loader-pct">00</span></div>
+      </div>
+      <div class="loader-foot">拖拽旋转 · 滚轮缩放 · 从任意角度探索</div>
+    </div>
+
+    <dialog id="about" class="about-panel">
+      <button id="btn-close-about" class="about-close" type="button" aria-label="关闭">×</button>
+      <div class="about-kicker">ABOUT THIS SCENE</div>
+      <h2>霓虹雨夜 <span>NEON RAIN</span></h2>
+      <p>一座完全由代码实时生成的赛博朋克雨夜都会：湿漉漉的镜面街道、层叠的霓虹招牌、悬浮的全息鲸鱼、穿城而过的磁浮列车，以及从楼宇间升降的飞行器。</p>
+      <div class="about-grid">
+        <div><span>渲染</span><b>Three.js · WebGL 2</b></div>
+        <div><span>后期</span><b>HDR Bloom / 色散 / 颗粒</b></div>
+        <div><span>反射</span><b>实时平面镜像 + 湿润着色器</b></div>
+        <div><span>素材</span><b>100% 程序化生成</b></div>
+      </div>
+      <div class="about-controls">
+        <div><kbd>左键拖拽</kbd><span>旋转视角</span></div>
+        <div><kbd>滚轮</kbd><span>推近 / 拉远</span></div>
+        <div><kbd>右键拖拽</kbd><span>平移视点</span></div>
+        <div><kbd>R</kbd><span>重置视角</span></div>
+      </div>
+      <p class="about-note">雨夜路滑，镜头请慢一点。想逐件检查场景里的物件，可前往 <a class="about-lab-link" href="./admin.html">物件管理台 ↗</a></p>
+    </dialog>
+
+    <div id="webgl-error" class="webgl-error" hidden>
+      <div>
+        <span>WEBGL UNAVAILABLE</span>
+        <h2>这台设备暂时无法点亮霓虹。</h2>
+        <p>请使用支持 WebGL 2 的现代浏览器（Chrome / Edge / Firefox / Safari），并确认已开启硬件加速。</p>
+      </div>
+    </div>
+  </main>
+
+  <noscript>
+    <div style="position:fixed;inset:0;display:grid;place-items:center;background:#050914;color:#dff7ff;font-family:sans-serif;z-index:99">请开启 JavaScript 以查看三维城市。</div>
+  </noscript>
+  <script src="./dist/app.js"></script>
+</body>
+</html>

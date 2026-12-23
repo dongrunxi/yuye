@@ -1,0 +1,24 @@
+{
+  "name": "neon-rain-city",
+  "version": "1.0.0",
+  "description": "霓虹雨夜 · 可交互的赛博朋克城市 Three.js 场景与物件管理台",
+  "main": "server.mjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node server.mjs",
+    "dev": "node dev.mjs"
+  },
+  "keywords": [
+    "threejs",
+    "cyberpunk",
+    "webgl",
+    "procedural"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "three": "^0.169.0"
+  }
+}

@@ -1,0 +1,521 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { clamp, updateSignMaterials, updaters } from './core.js';
+import { createSky } from './sky.js';
+import { buildCity } from './city.js';
+import { buildTransit } from './transit.js';
+import { buildPeople } from './people.js';
+import { buildWeather } from './weather.js';
+import { setTextureAnisotropy } from './textures.js';
+import { mergeStaticMeshes } from './merge.js';
+
+const STAGE = document.getElementById('stage');
+const LOADING = document.getElementById('loading');
+const LOADER_STEP = document.getElementById('loader-step');
+const LOADER_PCT = document.getElementById('loader-pct');
+const ABOUT = document.getElementById('about');
+const HINT = document.getElementById('hint');
+const VIEW_TAG_TEXT = document.getElementById('view-tag-text');
+const PRESET_BUTTONS = [...document.querySelectorAll('.preset-btn')];
+
+const VIEWS = {
+  street: {
+    position: new THREE.Vector3(0.2, 2.55, 36),
+    target: new THREE.Vector3(1.2, 12.2, -62),
+    tag: 'CAM_01 · STREET LEVEL',
+  },
+  skyline: {
+    position: new THREE.Vector3(18, 13.5, 9),
+    target: new THREE.Vector3(8, 23, -98),
+    tag: 'CAM_02 · TOWER SKYLINE',
+  },
+  aerial: {
+    position: new THREE.Vector3(-42, 60, 48),
+    target: new THREE.Vector3(2, 17, -72),
+    tag: 'CAM_03 · AERIAL OVERVIEW',
+  },
+};
+
+// A portrait phone has roughly half the horizontal field of view of a 16:9
+// monitor. Pull the starting camera back and widen the lens so the whale,
+// tower and courier all stay in frame.
+const MOBILE_STREET = {
+  position: new THREE.Vector3(0.6, 3.0, 48),
+  target: new THREE.Vector3(0.9, 14.0, -62),
+  tag: 'CAM_01 · STREET LEVEL',
+};
+
+function isPortraitAspect(aspect) {
+  return aspect < 0.8;
+}
+
+function viewForAspect(name, aspect) {
+  const base = VIEWS[name];
+  if (!base) return base;
+  if (!isPortraitAspect(aspect)) return base;
+  if (name === 'street') return MOBILE_STREET;
+  // Pull skyline and aerial presets back a little for a narrow frame.
+  const factor = name === 'aerial' ? 1.14 : 1.28;
+  return {
+    position: base.target.clone().add(base.position.clone().sub(base.target).multiplyScalar(factor)),
+    target: base.target.clone(),
+    tag: base.tag,
+  };
+}
+
+function fovForAspect(aspect) {
+  return isPortraitAspect(aspect) ? 67 : 59;
+}
+
+const GRADE_SHADER = {
+  name: 'CinemaGradeShader',
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uResolution: { value: new THREE.Vector2(1, 1) },
+    uAberration: { value: 0.0015 },
+    uGrain: { value: 0.032 },
+    uVignette: { value: 0.35 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform vec2 uResolution;
+    uniform float uAberration;
+    uniform float uGrain;
+    uniform float uVignette;
+    varying vec2 vUv;
+
+    float hash(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
+
+    void main() {
+      vec2 c = vUv - 0.5;
+      float r2 = dot(c, c);
+
+      // Lens chromatic aberration, stronger toward the corners.
+      vec2 shift = c * uAberration * (0.35 + r2 * 3.2);
+      vec3 col;
+      col.r = texture2D(tDiffuse, vUv + shift).r;
+      col.g = texture2D(tDiffuse, vUv).g;
+      col.b = texture2D(tDiffuse, vUv - shift).b;
+
+      // Deep cool shadows and gentle highlight roll-off.
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(col, col * vec3(0.95, 1.0, 1.08), smoothstep(0.12, 0.95, lum) * 0.45);
+      col += vec3(0.0012, 0.0028, 0.0065) * (1.0 - smoothstep(0.0, 0.3, lum));
+
+      // Vignette.
+      vec2 vc = c * vec2(1.02, 1.08);
+      float vig = 1.0 - smoothstep(0.34, 0.82, length(vc));
+      col *= mix(1.0 - uVignette, 1.0, vig);
+
+      // Animated 35mm grain. It lives mostly in the shadows to keep neon crisp.
+      float grain = hash(vUv * uResolution.xy * 0.6 + vec2(fract(uTime) * 131.7, fract(uTime * 0.73) * 97.3)) - 0.5;
+      col += grain * uGrain * (0.62 + 0.38 * (1.0 - clamp(lum, 0.0, 1.0)));
+
+      gl_FragColor = vec4(max(col, 0.0), 1.0);
+    }
+  `,
+};
+
+function setLoader(step, pct) {
+  if (LOADER_STEP) LOADER_STEP.textContent = step;
+  if (LOADER_PCT) LOADER_PCT.textContent = String(pct).padStart(2, '0');
+  LOADING?.style.setProperty('--load-progress', `${pct}%`);
+}
+
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+function showFatalError(error) {
+  console.error('[neon-rain]', error);
+  const panel = document.getElementById('webgl-error');
+  if (panel) panel.hidden = false;
+  LOADING?.classList.add('is-hidden');
+  document.body.classList.add('is-ready');
+}
+
+async function init() {
+  if (!STAGE) throw new Error('Missing #stage');
+  if (!window.WebGL2RenderingContext) {
+    throw new Error('WebGL 2 is not available in this browser.');
+  }
+
+  const width = STAGE.clientWidth || window.innerWidth;
+  const height = STAGE.clientHeight || window.innerHeight;
+  const isSmallScreen = Math.min(window.screen.width, window.screen.height) < 760;
+  const pixelRatio = Math.min(window.devicePixelRatio || 1, isSmallScreen ? 1.2 : 1.35);
+
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
+  STAGE.appendChild(canvas);
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: false,
+    alpha: false,
+    stencil: false,
+    depth: true,
+    powerPreference: 'high-performance',
+  });
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(width, height, false);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.98;
+  renderer.setClearColor(0x03060e, 1);
+  setTextureAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    showFatalError(new Error('WebGL context lost'));
+  });
+
+  const scene = new THREE.Scene();
+  scene.name = 'NeonRainCity';
+  scene.fog = new THREE.FogExp2(0x07122a, 0.0043);
+
+  const aspect = width / height;
+  const initialView = viewForAspect('street', aspect);
+  const camera = new THREE.PerspectiveCamera(fovForAspect(aspect), aspect, 0.12, 1000);
+  camera.position.copy(initialView.position);
+  camera.layers.enable(1); // neon, people, rain, light pools – visible to the main camera
+  camera.lookAt(initialView.target);
+
+  const controls = new OrbitControls(camera, canvas);
+  controls.target.copy(initialView.target);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.058;
+  controls.rotateSpeed = 0.5;
+  controls.zoomSpeed = 0.82;
+  controls.panSpeed = 0.65;
+  controls.screenSpacePanning = true;
+  controls.minDistance = 6.5;
+  controls.maxDistance = 185;
+  controls.minPolarAngle = 0.16;
+  controls.maxPolarAngle = Math.PI * 0.57;
+  controls.update();
+
+  // Post-processing: HDR scene -> bloom -> cinematic grade -> ACES output
+  const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
+    type: THREE.HalfFloatType,
+    samples: 4,
+  });
+  const composer = new EffectComposer(renderer, target);
+  composer.setPixelRatio(pixelRatio);
+  composer.setSize(width, height);
+
+  const renderPass = new RenderPass(scene, camera);
+  composer.addPass(renderPass);
+
+  const bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), 0.4, 0.56, 0.74);
+  composer.addPass(bloomPass);
+
+  const gradePass = new ShaderPass(GRADE_SHADER);
+  gradePass.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
+  composer.addPass(gradePass);
+  composer.addPass(new OutputPass());
+
+  // ---- build the world in visible stages so the loader can breathe ----
+  setLoader('IGNITING SKY DOME', 10);
+  await nextFrame();
+  const sky = createSky(scene);
+
+  setLoader('COMPILING NEON GRID', 24);
+  await nextFrame();
+  const city = buildCity(scene, scene.fog);
+  const cityMergeStats = mergeStaticMeshes(city.group, { name: 'city-static' });
+
+  setLoader('ROUTING TRANSIT LINES', 46);
+  await nextFrame();
+  const transit = buildTransit(scene);
+
+  setLoader('WAKING THE NIGHT WALKERS', 65);
+  await nextFrame();
+  const people = buildPeople(scene);
+
+  setLoader('LETTING IT RAIN', 84);
+  await nextFrame();
+  const weather = buildWeather(scene, camera, renderer);
+
+  setLoader('FINALIZING EXPOSURE', 95);
+  await nextFrame();
+
+  // ---- responsive ----
+  const resize = () => {
+    const w = STAGE.clientWidth || window.innerWidth;
+    const h = STAGE.clientHeight || window.innerHeight;
+    camera.aspect = w / h;
+    camera.fov = fovForAspect(camera.aspect);
+    camera.updateProjectionMatrix();
+    renderer.setPixelRatio(currentPixelRatio);
+    renderer.setSize(w, h, false);
+    composer.setSize(w, h);
+    gradePass.uniforms.uResolution.value.set(w * currentPixelRatio, h * currentPixelRatio);
+    bloomPass.setSize(w, h);
+  };
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => {
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(resize, 80);
+  });
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(() => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(resize, 80);
+    }).observe(STAGE);
+  }
+
+  // ---- interface ----
+  let activeTween = null;
+  let hintHidden = false;
+
+  // Keep the lens out of the buildings: if the orbit path cuts through a
+  // block, the camera smoothly rises above its roof instead of clipping inside.
+  const keepCameraClear = (dt) => {
+    const p = camera.position;
+    let floor = 0.72;
+    const boxes = city.collisionBoxes;
+    for (let i = 0; i < boxes.length; i++) {
+      const b = boxes[i];
+      if (p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ) {
+        if (b.top > floor) floor = b.top;
+      }
+    }
+    if (p.y < floor) {
+      // Exponential ease, fast enough to feel responsive but never a hard pop.
+      p.y += (floor - p.y) * (1 - Math.exp(-dt * 9));
+      if (floor - p.y < 0.025) p.y = floor;
+      camera.lookAt(controls.target);
+    }
+  };
+
+  const hideHint = () => {
+    if (hintHidden) return;
+    hintHidden = true;
+    HINT?.classList.add('is-hidden');
+  };
+  window.setTimeout(hideHint, 9000);
+
+  const setActivePreset = (name) => {
+    for (const btn of PRESET_BUTTONS) {
+      btn.classList.toggle('is-active', btn.dataset.view === name);
+    }
+  };
+
+  const flyTo = (name, duration = 1.9) => {
+    const view = viewForAspect(name, (STAGE.clientWidth || window.innerWidth) / (STAGE.clientHeight || window.innerHeight));
+    if (!view) return;
+    activeTween = {
+      elapsed: 0,
+      duration,
+      fromPos: camera.position.clone(),
+      toPos: view.position.clone(),
+      fromTarget: controls.target.clone(),
+      toTarget: view.target.clone(),
+    };
+    controls.enabled = false;
+    setActivePreset(name);
+    if (VIEW_TAG_TEXT) VIEW_TAG_TEXT.textContent = view.tag;
+    hideHint();
+  };
+
+  for (const btn of PRESET_BUTTONS) {
+    btn.addEventListener('click', () => flyTo(btn.dataset.view));
+  }
+
+  document.getElementById('btn-reset')?.addEventListener('click', () => flyTo('street', 1.7));
+
+  const updateFullscreenIcon = () => {
+    const btn = document.getElementById('btn-fullscreen');
+    if (!btn) return;
+    const active = Boolean(document.fullscreenElement);
+    btn.setAttribute('aria-label', active ? '退出全屏' : '切换全屏');
+    btn.setAttribute('title', active ? '退出全屏' : '切换全屏');
+  };
+  document.getElementById('btn-fullscreen')?.addEventListener('click', async () => {
+    try {
+      if (!document.fullscreenElement) await document.documentElement.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch (error) {
+      console.warn('[neon-rain] fullscreen unavailable', error);
+    }
+  });
+  document.addEventListener('fullscreenchange', updateFullscreenIcon);
+
+  document.getElementById('btn-info')?.addEventListener('click', () => {
+    if (!ABOUT) return;
+    if (typeof ABOUT.showModal === 'function') ABOUT.showModal();
+    else ABOUT.setAttribute('open', '');
+  });
+  document.getElementById('btn-close-about')?.addEventListener('click', () => {
+    if (!ABOUT) return;
+    if (typeof ABOUT.close === 'function') ABOUT.close();
+    else ABOUT.removeAttribute('open');
+  });
+  ABOUT?.addEventListener('click', (event) => {
+    if (event.target === ABOUT && typeof ABOUT.close === 'function') ABOUT.close();
+  });
+
+  window.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (ABOUT?.open) return;
+    const key = event.key.toLowerCase();
+    if (key === 'r') flyTo('street', 1.7);
+    if (key === 'h') hideHint();
+  });
+
+  const markFreeView = () => {
+    if (activeTween) return;
+    setActivePreset('');
+    if (VIEW_TAG_TEXT) VIEW_TAG_TEXT.textContent = 'FREE CAMERA · ORBIT';
+    hideHint();
+  };
+
+  canvas.addEventListener('pointerdown', () => {
+    if (activeTween) {
+      activeTween = null;
+      controls.enabled = true;
+      controls.update();
+    }
+    STAGE.classList.add('is-dragging');
+    hideHint();
+  });
+  window.addEventListener('pointerup', () => STAGE.classList.remove('is-dragging'));
+  canvas.addEventListener('wheel', () => {
+    if (activeTween) return;
+    hideHint();
+  }, { passive: true });
+  controls.addEventListener('start', markFreeView);
+  controls.addEventListener('end', () => STAGE.classList.remove('is-dragging'));
+
+  // ---- render loop ----
+  const clock = new THREE.Clock();
+  let elapsed = 0;
+  let fpsFrames = 0;
+  let fpsAccum = 0;
+  let qualityLevel = 0;
+  let currentPixelRatio = pixelRatio;
+  let running = true;
+
+  const render = () => {
+    if (!running) return;
+    if (document.hidden) {
+      clock.getDelta();
+      requestAnimationFrame(render);
+      return;
+    }
+
+    requestAnimationFrame(render);
+    const dt = Math.min(clock.getDelta(), 0.05);
+    elapsed += dt;
+
+    if (activeTween) {
+      activeTween.elapsed += dt;
+      const t = clamp(activeTween.elapsed / activeTween.duration, 0, 1);
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      camera.position.lerpVectors(activeTween.fromPos, activeTween.toPos, eased);
+      controls.target.lerpVectors(activeTween.fromTarget, activeTween.toTarget, eased);
+      camera.lookAt(controls.target);
+      if (t >= 1) {
+        controls.enabled = true;
+        activeTween = null;
+        controls.update();
+      }
+    } else {
+      // keep the target inside the city and the lens above the wet asphalt
+      controls.target.x = clamp(controls.target.x, -18, 18);
+      controls.target.y = clamp(controls.target.y, 1, 50);
+      controls.target.z = clamp(controls.target.z, -115, 42);
+      controls.update();
+      keepCameraClear(dt);
+    }
+
+    for (const update of updaters) update(dt, elapsed);
+    updateSignMaterials(elapsed);
+
+    sky.material.uniforms.uTime.value = elapsed;
+    gradePass.uniforms.uTime.value = elapsed;
+
+    composer.render(dt);
+
+    // Gentle adaptive resolution if the machine is genuinely struggling.
+    // Long frame gaps mean the tab was throttled/backgrounded, not that the
+    // GPU is slow, so those samples are discarded.
+    if (dt < 0.12) {
+      fpsFrames++;
+      fpsAccum += dt;
+    } else {
+      fpsFrames = 0;
+      fpsAccum = 0;
+    }
+    if (fpsAccum > 3.5) {
+      const fps = fpsFrames / fpsAccum;
+      if (fps < 28 && qualityLevel < 2 && !activeTween) {
+        qualityLevel++;
+        currentPixelRatio = qualityLevel === 1 ? Math.min(currentPixelRatio, 1) : 0.82;
+        renderer.setPixelRatio(currentPixelRatio);
+        composer.setPixelRatio(currentPixelRatio);
+        composer.setSize(STAGE.clientWidth || window.innerWidth, STAGE.clientHeight || window.innerHeight);
+        gradePass.uniforms.uResolution.value.set(
+          (STAGE.clientWidth || window.innerWidth) * currentPixelRatio,
+          (STAGE.clientHeight || window.innerHeight) * currentPixelRatio,
+        );
+        bloomPass.setSize(STAGE.clientWidth || window.innerWidth, STAGE.clientHeight || window.innerHeight);
+      }
+      fpsFrames = 0;
+      fpsAccum = 0;
+    }
+  };
+
+  // one synchronous first frame before revealing the page
+  for (const update of updaters) update(0, 0);
+  sky.material.uniforms.uTime.value = 0;
+  composer.render(0);
+  renderer.compile(scene, camera);
+
+  setLoader('CITY ONLINE', 100);
+  document.getElementById('loader-step').textContent = 'CITY ONLINE';
+  await nextFrame();
+  document.body.classList.remove('is-loading');
+  document.body.classList.add('is-ready');
+  window.__NEON_CITY__ = {
+    scene,
+    camera,
+    controls,
+    renderer,
+    composer,
+    city,
+    transit,
+    people,
+    weather,
+    mergeStats: { city: cityMergeStats },
+    stats: {
+      drawCalls: renderer.info.render.calls,
+      triangles: renderer.info.render.triangles,
+      programs: renderer.info.programs?.length || 0,
+    },
+  };
+  render();
+}
+
+init().catch((error) => {
+  showFatalError(error);
+});
