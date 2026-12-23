@@ -140,24 +140,27 @@ neon-rain-city/
 
 ## 版本管理
 
-项目已经初始化为本地 Git 仓库，当前初始版本标记为 `v1.0.0`，主分支为 `main`。每次修改完成后单独提交一次，提交信息使用中文简要说明改动内容。
+项目使用本地 Git 管理，主分支为 `main`，初始版本标记为 `v1.0.0`。每次修改完成后单独提交一次，提交信息使用中文简要说明改动内容。
+
+禁止直接在 `main` 上修改代码：每个对话/任务都要从最新 `main` 创建独立分支和 Git 工作树，在各自的工作树中修改、构建、测试并提交；确认无误后依次合并回 `main`，然后清理对应的分支和工作树。工作树路径、分支命名、测试要求和合并步骤见 [AGENTS.md](AGENTS.md)。
+
+在功能工作树中提交（源码、页面或样式改动先运行 `npm run build`）：
 
 ```bash
-npm run build                  # 改动源码时，先更新两个构建脚本
-git status
+git status --short
 git add -A
 git commit -m "中文简述本次修改"
 ```
 
-查看与回退历史：
+查看历史（只读）：
 
 ```bash
 git log --oneline --decorate
 git tag
-git revert <提交号>              # 安全撤销某次提交，保留历史
-git switch --detach v1.0.0       # 只读查看初始版本
-git switch main                  # 回到最新版本
+git show v1.0.0 --stat
 ```
+
+回退已合并的版本同样按分支/工作树流程创建 `fix/revert-<提交号>` 分支，测试通过后再合并回 `main`。
 
 ## 说明
 
