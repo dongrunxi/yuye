@@ -37,6 +37,18 @@ function std(hex, roughness = 0.6, metalness = 0.15) {
   return stdCache.get(key);
 }
 
+// Hood shells need to show their inner side through the face opening, so they
+// get a cached double-sided variant of the coat colour.
+const hoodMatCache = new Map();
+function hoodStd(hex) {
+  if (!hoodMatCache.has(hex)) {
+    hoodMatCache.set(hex, new THREE.MeshStandardMaterial({
+      color: hex, roughness: 0.78, metalness: 0.08, side: THREE.DoubleSide,
+    }));
+  }
+  return hoodMatCache.get(hex);
+}
+
 let _shadowTexture = null;
 function getShadowTexture() {
   if (_shadowTexture) return _shadowTexture;
@@ -443,14 +455,15 @@ export function createBike(options = {}) {
     add(new RoundedBoxGeometry(0.03, 0.16, 0.05, 1, 0.012), 0.315, 0.68, 0.86).material = darkMetal;
   }
 
-  // footpegs
+  // footpegs — the pegs top out exactly under the rider's boot soles (local
+  // y≈0.44), instead of passing through the rider's boots.
   for (const s of [-1, 1]) {
-    add(new THREE.CylinderGeometry(0.025, 0.025, 0.2, 8), s * 0.34, 0.54, 0.18, 0, 0, Math.PI / 2);
-    add(new RoundedBoxGeometry(0.045, 0.14, 0.13, 1, 0.02), s * 0.25, 0.535, 0.175).material = darkMetal;
-    add(new RoundedBoxGeometry(0.02, 0.1, 0.16, 1, 0.01), s * 0.3, 0.62, 0.18).material = darkMetal;
-    add(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 8), s * 0.442, 0.54, 0.18, 0, 0, Math.PI / 2).material = rubber;
-    group.add(tubeBetween(new THREE.Vector3(s * 0.32, 0.49, 0.09), new THREE.Vector3(s * 0.42, 0.44, 0.015), 0.011, chrome, 6));
-    add(new THREE.CylinderGeometry(0.018, 0.018, 0.055, 8), s * 0.425, 0.44, 0.012, 0, 0, Math.PI / 2).material = rubber;
+    add(new THREE.CylinderGeometry(0.025, 0.025, 0.2, 8), s * 0.34, 0.415, 0.18, 0, 0, Math.PI / 2);
+    add(new RoundedBoxGeometry(0.045, 0.15, 0.13, 1, 0.02), s * 0.25, 0.395, 0.175).material = darkMetal;
+    add(new RoundedBoxGeometry(0.02, 0.1, 0.16, 1, 0.01), s * 0.3, 0.48, 0.18).material = darkMetal;
+    add(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 8), s * 0.442, 0.415, 0.18, 0, 0, Math.PI / 2).material = rubber;
+    group.add(tubeBetween(new THREE.Vector3(s * 0.32, 0.39, 0.09), new THREE.Vector3(s * 0.42, 0.33, 0.015), 0.011, chrome, 6));
+    add(new THREE.CylinderGeometry(0.018, 0.018, 0.055, 8), s * 0.425, 0.33, 0.012, 0, 0, Math.PI / 2).material = rubber;
   }
 
   // front forks & fender
@@ -657,6 +670,25 @@ export function createBike(options = {}) {
     add(new THREE.BoxGeometry(0.24, 0.032, 0.022), 0, 2.075, 0.036).material = neonMaterial(accent, 2.6);
     add(new THREE.BoxGeometry(0.065, 0.11, 0.02), 0.08, 2.0, 0.076, 0.25).material = neonMaterial(accent, 1.9);
     add(new THREE.BoxGeometry(0.065, 0.11, 0.02), -0.08, 2.0, 0.076, 0.25).material = neonMaterial(accent, 1.9);
+    // Helmet shell hardware: rear vent slots, chin guard, comm module and a
+    // short antenna, all sitting outside the existing visor.
+    for (const [vx, vy, vz] of [[-0.08, 2.22, 0.02], [0, 2.235, 0.06], [0.08, 2.22, 0.02]]) {
+      add(new RoundedBoxGeometry(0.045, 0.018, 0.1, 1, 0.009), vx, vy, vz, 0.3).material = finMat;
+    }
+    add(new RoundedBoxGeometry(0.205, 0.07, 0.09, 1, 0.025), 0, 1.9, -0.33).material = darkMetal;
+    for (const s of [-1, 1]) {
+      add(new RoundedBoxGeometry(0.052, 0.085, 0.1, 1, 0.018), s * 0.225, 2.01, -0.18).material = darkMetal;
+    }
+    add(new THREE.CylinderGeometry(0.007, 0.007, 0.22, 6), 0.24, 2.17, -0.17, 0, 0, 0.12).material = darkMetal;
+    add(new THREE.SphereGeometry(0.014, 6, 5), 0.253, 2.28, -0.17).material = accentMat;
+
+    // chest zip / utility harness
+    addCurveTube(group, [
+      new THREE.Vector3(0, 1.33, -0.055),
+      new THREE.Vector3(0, 1.55, -0.205),
+      new THREE.Vector3(0, 1.75, -0.295),
+    ], 0.0075, leatherTrim, 10, 4);
+    add(new RoundedBoxGeometry(0.105, 0.085, 0.05, 1, 0.02), 0.13, 1.43, -0.175, 0.25).material = leatherTrim;
 
     // arms
     for (const s of [-1, 1]) {
@@ -668,6 +700,12 @@ export function createBike(options = {}) {
       const gloveMesh = add(new THREE.SphereGeometry(0.07, 10, 8), hand.x, hand.y, hand.z);
       gloveMesh.material = glove;
       gloveMesh.scale.set(1.05, 0.85, 1.25);
+      // shoulder pad, elbow guard and sleeve cuffs
+      add(new RoundedBoxGeometry(0.17, 0.085, 0.185, 1, 0.035), s * 0.235, 1.755, -0.105, 0.05, 0, s * 0.06).material = leatherTrim;
+      add(new THREE.SphereGeometry(0.086, 10, 8), elbow.x, elbow.y, elbow.z).material = leatherTrim;
+      addRing(group, shoulderP, elbow, 0.9, 0.079, 0.011, leatherTrim, 10);
+      addRing(group, elbow, hand, 0.88, 0.069, 0.011, leatherTrim, 10);
+      addRing(group, elbow, hand, 0.97, 0.071, 0.006, reflectiveMat, 12);
     }
 
     // legs
@@ -679,6 +717,12 @@ export function createBike(options = {}) {
       group.add(makeLimb(knee, ankle, 0.082, pants, 8));
       const bootMesh = add(new THREE.Mesh(new RoundedBoxGeometry(0.14, 0.12, 0.31, 2, 0.045), boot), s * 0.34, 0.5, 0.17, 0.08);
       bootMesh.rotation.y = s * 0.12;
+      add(new THREE.SphereGeometry(0.098, 10, 8), knee.x, knee.y, knee.z).material = pants;
+      add(new RoundedBoxGeometry(0.135, 0.09, 0.16, 1, 0.03), s * 0.32, 0.945, -0.2, 0.32).material = leatherTrim;
+      // Boot sole now rests on the lowered footpeg top (y≈0.44)
+      add(new RoundedBoxGeometry(0.15, 0.032, 0.33, 1, 0.015), s * 0.34, 0.456, 0.17, 0, s * 0.12, 0).material = rubber;
+      add(new RoundedBoxGeometry(0.143, 0.065, 0.075, 1, 0.02), s * 0.34, 0.48, 0.305, 0, s * 0.12, 0).material = leatherTrim;
+      add(new RoundedBoxGeometry(0.13, 0.055, 0.075, 1, 0.02), s * 0.34, 0.48, 0.045, 0, s * 0.12, 0).material = leatherTrim;
     }
 
     // backpack strap hint / collar
@@ -767,7 +811,7 @@ function buildBikes(parent) {
   ];
   for (const p of parked) {
     const bike = createBike({
-      hero: false, rider: false, deliveryBox: false, kickstand: true,
+      hero: false, rider: false, deliveryBox: false, kickstand: true, kickstandLean: p.lean,
       bodyColor: p.color, accent: p.accent,
     });
     bike.position.set(p.x, 0.165, p.z);
@@ -799,6 +843,8 @@ export function createUmbrella(rng, options = {}) {
 
   // shaft
   const shaftMat = std(0x1c2735, 0.32, 0.86);
+  const ribMat = std(0x1a2635, 0.36, 0.84);
+  const gripMat = std(0x071019, 0.76, 0.08);
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.12, 6), shaftMat);
   shaft.position.y = 1.6;
   group.add(shaft);
@@ -864,6 +910,88 @@ export function createUmbrella(rng, options = {}) {
   ribGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
   canopyGroup.add(new THREE.LineSegments(ribGeo, lineMat));
 
+  // Physical ribs, rim and rib tips give the clear canopy real thickness
+  // without hiding the panel seams underneath.
+  const apexY = radius * 0.56;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.009, 4, 40), ribMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.006;
+  canopyGroup.add(rim);
+  const ribTipGeo = new THREE.SphereGeometry(0.018, 6, 4);
+  for (let i = 0; i < ribs; i++) {
+    const a = (i / ribs) * TAU;
+    const ribPoints = [];
+    for (let j = 0; j <= 5; j++) {
+      const phi = (j / 5) * (Math.PI / 2);
+      ribPoints.push(new THREE.Vector3(
+        Math.cos(a) * radius * Math.sin(phi),
+        apexY * Math.cos(phi),
+        Math.sin(a) * radius * Math.sin(phi),
+      ));
+    }
+    addCurveTube(canopyGroup, ribPoints, 0.0055, ribMat, 8, 4);
+    const ribTip = new THREE.Mesh(ribTipGeo, ribMat);
+    ribTip.position.set(Math.cos(a) * radius, 0.006, Math.sin(a) * radius);
+    canopyGroup.add(ribTip);
+  }
+
+  // Runner below the canopy and its eight stretchers. These keep the ribs
+  // physically tied to the shaft rather than letting them float as decals.
+  const runnerY = 2.1 - 0.29;
+  const runner = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.03, 0.06, 12), shaftMat);
+  runner.position.y = runnerY;
+  group.add(runner);
+  const runnerRing = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.008, 4, 14), ribMat);
+  runnerRing.rotation.x = Math.PI / 2;
+  runnerRing.position.y = runnerY + 0.035;
+  group.add(runnerRing);
+  for (let i = 0; i < ribs; i++) {
+    const a = (i / ribs) * TAU;
+    // Endpoint on the dome at 46% of the radius: sin(phi)=0.46, so the
+    // vertical component is apexY*sqrt(1-0.46²). The runner sits in group
+    // coordinates, so convert it into canopyGroup space before attaching.
+    const strutEnd = new THREE.Vector3(
+      Math.cos(a) * radius * 0.46,
+      apexY * Math.sqrt(1 - 0.46 * 0.46),
+      Math.sin(a) * radius * 0.46,
+    );
+    const strutStart = new THREE.Vector3(0, runnerY - 2.1, 0);
+    addCurveTube(canopyGroup, [strutStart, strutEnd], 0.0035, ribMat, 4, 3);
+  }
+
+  // Top finial, shaft collars, a rubber grip at the holding height and a
+  // curved crook handle. The grip is near y=1.11, which matches the
+  // pedestrian hand pose in createPerson so the umbrella is actually held.
+  const finial = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.13, 8), ribMat);
+  finial.position.y = apexY + 0.075;
+  canopyGroup.add(finial);
+  for (const y of [2.045, 1.83]) {
+    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.055, 10), shaftMat);
+    collar.position.y = y;
+    group.add(collar);
+  }
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.021, 0.25, 12), gripMat);
+  grip.position.y = 1.12;
+  group.add(grip);
+  for (const y of [1.03, 1.08, 1.13, 1.18, 1.23]) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.0035, 4, 12), ribMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = y;
+    group.add(ring);
+  }
+  const crook = addCurveTube(group, [
+    new THREE.Vector3(0, 1.04, 0),
+    new THREE.Vector3(0, 0.995, 0.015),
+    new THREE.Vector3(0, 0.96, 0.065),
+    new THREE.Vector3(0, 0.953, 0.13),
+    new THREE.Vector3(0, 0.98, 0.18),
+  ], 0.014, gripMat, 12, 6);
+  crook.name = 'umbrella-crook';
+
+  // Static parts can share material batches; the translucent dome and the
+  // panel seam lines remain separate because they are sorted differently.
+  mergeStaticMeshes(group, { name: 'umbrella-static' });
+
   group.rotation.z = rng.range(-0.07, 0.07);
   group.rotation.x = rng.range(-0.04, 0.04);
   group.userData.canopyGroup = canopyGroup;
@@ -893,6 +1021,11 @@ export function createPerson(rng, options = {}) {
   const boots = std(0x04070d, 0.55, 0.14);
   const headMat = std(headColor, 0.7, 0.05);
   const accentMat = neonMaterial(accent, 1.7);
+  const gloveMat = std(0x05090f, 0.66, 0.1);
+  const trimMat = std(0x0b131f, 0.56, 0.3);
+  const metalMat = std(0x6b7b8d, 0.3, 0.9);
+  const faceMat = std(0x070c12, 0.58, 0.12);
+  const visorMat = std(0x0b2134, 0.16, 0.72);
 
   const hipY = 0.88;
   const body = new THREE.Group();
@@ -909,10 +1042,88 @@ export function createPerson(rng, options = {}) {
   head.position.set(0, 1.7, -0.01);
   body.add(head);
 
+  // Optional hood: an open-fronted shell that sits over the head while leaving
+  // room for the mask/visor. It uses a double-sided coat material so the inner
+  // surface remains visible through the front opening.
+  if (hood) {
+    const hoodShell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.151, 14, 10, Math.PI * 0.74, Math.PI * 1.52, 0, Math.PI * 0.68),
+      hoodStd(coatColor),
+    );
+    hoodShell.position.set(0, 1.705, -0.035);
+    hoodShell.scale.set(0.96, 1.07, 1.02);
+    body.add(hoodShell);
+  }
+
+  // Neck, raincollar, face mask, reflective visor and a small comm earpiece.
+  // The dark hooded silhouette stays intact while the front now reads as a
+  // layered rainwear head rather than a bare sphere.
+  body.add(new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.07, 0.13, 10), headMat).translateX(0).translateY(1.54).translateZ(-0.01));
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.033, 6, 18), coat);
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, 1.57, -0.004);
+  body.add(collar);
+  const faceMask = new THREE.Mesh(new RoundedBoxGeometry(0.148, 0.078, 0.062, 1, 0.025), faceMat);
+  faceMask.position.set(0, 1.665, 0.078);
+  body.add(faceMask);
+  const visor = new THREE.Mesh(new RoundedBoxGeometry(0.178, 0.032, 0.028, 1, 0.012), visorMat);
+  visor.position.set(0, 1.724, 0.103);
+  body.add(visor);
+  const visorGlint = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.012, 0.012), metalMat);
+  visorGlint.position.set(-0.012, 1.732, 0.119);
+  body.add(visorGlint);
+  const earpiece = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.036, 0.04, 10), metalMat);
+  earpiece.rotation.z = Math.PI / 2;
+  earpiece.position.set(0.115, 1.706, 0);
+  body.add(earpiece);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.2, 5), metalMat);
+  antenna.position.set(0.133, 1.815, -0.01);
+  antenna.rotation.z = -0.18;
+  body.add(antenna);
+
   if (longCoat) {
     const skirt = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.3, 0.58, 10, 1), coat);
     skirt.position.y = 0.92;
     body.add(skirt);
+    // Hem welt, waist belt, front placket and two rain-proof pockets.
+    const hem = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.012, 4, 22), trimMat);
+    hem.rotation.x = Math.PI / 2;
+    hem.position.y = 0.64;
+    body.add(hem);
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.018, 5, 22), trimMat);
+    belt.rotation.x = Math.PI / 2;
+    belt.position.y = 1.185;
+    body.add(belt);
+    const buckle = new THREE.Mesh(new RoundedBoxGeometry(0.065, 0.05, 0.025, 1, 0.012), metalMat);
+    buckle.position.set(0, 1.185, 0.206);
+    body.add(buckle);
+    addCurveTube(body, [
+      new THREE.Vector3(0, 1.17, 0.195),
+      new THREE.Vector3(0, 0.94, 0.243),
+      new THREE.Vector3(0, 0.68, 0.297),
+    ], 0.008, trimMat, 10, 4);
+    for (const s of [-1, 1]) {
+      const pocket = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.095, 0.026, 1, 0.02), trimMat);
+      pocket.position.set(s * 0.125, 0.925, 0.219);
+      body.add(pocket);
+    }
+  }
+
+  // Tailoring: a front zip, two chest welts and a small shoulder pass-through
+  // for the backpack straps.
+  addCurveTube(body, [
+    new THREE.Vector3(0, 1.445, 0.168),
+    new THREE.Vector3(0, 1.26, 0.184),
+    new THREE.Vector3(0, 1.06, 0.178),
+  ], 0.0065, trimMat, 10, 4);
+  const zipPull = new THREE.Mesh(new RoundedBoxGeometry(0.022, 0.045, 0.018, 1, 0.007), metalMat);
+  zipPull.position.set(0, 1.41, 0.178);
+  body.add(zipPull);
+  for (const s of [-1, 1]) {
+    const welt = new THREE.Mesh(new RoundedBoxGeometry(0.098, 0.022, 0.018, 1, 0.008), trimMat);
+    welt.position.set(s * 0.092, 1.283, 0.165);
+    welt.rotation.z = s * -0.1;
+    body.add(welt);
   }
 
   // back accent strip
@@ -925,16 +1136,59 @@ export function createPerson(rng, options = {}) {
     const pack = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.36, 0.16, 2, 0.045), coat);
     pack.position.set(0, 1.26, -0.28);
     body.add(pack);
+    // Top grab loop, rear face pocket, side pockets, compression strap and an
+    // emissive tail-tab so the coat strip isn't hidden by the pack.
+    const grab = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.011, 4, 12, Math.PI), trimMat);
+    grab.rotation.x = Math.PI / 2;
+    grab.position.set(0, 1.445, -0.28);
+    body.add(grab);
+    const rearPocket = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.14, 0.05, 1, 0.025), trimMat);
+    rearPocket.position.set(0, 1.175, -0.367);
+    body.add(rearPocket);
+    const rearZip = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.015, 0.014), metalMat);
+    rearZip.position.set(0, 1.222, -0.392);
+    body.add(rearZip);
+    for (const s of [-1, 1]) {
+      const sidePocket = new THREE.Mesh(new RoundedBoxGeometry(0.058, 0.18, 0.105, 1, 0.024), coat);
+      sidePocket.position.set(s * 0.157, 1.19, -0.28);
+      body.add(sidePocket);
+      const strap = new THREE.Mesh(new RoundedBoxGeometry(0.034, 0.35, 0.02, 1, 0.009), trimMat);
+      strap.position.set(s * 0.105, 1.31, 0.168);
+      strap.rotation.x = -0.045;
+      body.add(strap);
+      const buck = new THREE.Mesh(new RoundedBoxGeometry(0.048, 0.045, 0.022, 1, 0.01), metalMat);
+      buck.position.set(s * 0.105, 1.235, 0.187);
+      body.add(buck);
+    }
+    const packTab = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.016), accentMat);
+    packTab.position.set(0, 1.35, -0.365);
+    body.add(packTab);
   }
 
   // arms
   const armGeo = new THREE.CapsuleGeometry(0.057, 0.42, 3, 7);
+  const dressArm = (arm) => {
+    const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.059, 0.013, 5, 14), gloveMat);
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.y = -0.475;
+    arm.add(cuff);
+    const glove = new THREE.Mesh(new RoundedBoxGeometry(0.09, 0.115, 0.08, 1, 0.03), gloveMat);
+    glove.position.set(0, -0.535, 0.004);
+    arm.add(glove);
+    const thumb = new THREE.Mesh(new RoundedBoxGeometry(0.027, 0.055, 0.035, 1, 0.012), gloveMat);
+    thumb.position.set(0, -0.512, 0.052);
+    arm.add(thumb);
+    mergeStaticMeshes(arm, { name: 'person-arm' });
+    return arm;
+  };
+
   const leftArm = new THREE.Group();
   leftArm.position.set(-0.245, 1.47, 0);
   leftArm.rotation.z = -0.1;
   const leftArmMesh = new THREE.Mesh(armGeo, coat);
   leftArmMesh.position.y = -0.27;
   leftArm.add(leftArmMesh);
+  dressArm(leftArm);
   visual.add(leftArm);
 
   const rightArm = new THREE.Group();
@@ -943,9 +1197,11 @@ export function createPerson(rng, options = {}) {
   const rightArmMesh = new THREE.Mesh(armGeo, coat);
   rightArmMesh.position.y = -0.27;
   rightArm.add(rightArmMesh);
+  dressArm(rightArm);
   visual.add(rightArm);
 
-  // legs: one capsule each, reaching the pavement (feet are implied by the sway)
+  // legs: capsule each plus layered boot, shaft and sole so the feet now
+  // actually meet the pavement instead of fading into capsule rounded ends.
   const legGeo = new THREE.CapsuleGeometry(0.073, 0.72, 3, 7);
   const makeLeg = (x) => {
     const leg = new THREE.Group();
@@ -953,6 +1209,19 @@ export function createPerson(rng, options = {}) {
     const mesh = new THREE.Mesh(legGeo, pants);
     mesh.position.y = -0.435;
     leg.add(mesh);
+    const bootShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.081, 0.095, 0.2, 10), boots);
+    bootShaft.position.set(0, -0.77, 0.012);
+    leg.add(bootShaft);
+    const shoe = new THREE.Mesh(new RoundedBoxGeometry(0.15, 0.085, 0.265, 2, 0.035), boots);
+    shoe.position.set(0, -0.833, 0.055);
+    leg.add(shoe);
+    const sole = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.024, 0.28, 1, 0.01), boots);
+    sole.position.set(0, -0.868, 0.055);
+    leg.add(sole);
+    const toeCap = new THREE.Mesh(new RoundedBoxGeometry(0.135, 0.035, 0.06, 1, 0.015), boots);
+    toeCap.position.set(0, -0.848, 0.17);
+    leg.add(toeCap);
+    mergeStaticMeshes(leg, { name: 'person-leg' });
     visual.add(leg);
     return leg;
   };
@@ -968,10 +1237,20 @@ export function createPerson(rng, options = {}) {
       tint: options.umbrellaTint,
       radius: options.umbrellaRadius,
     });
-    umb.position.set(0.255, 0, 0.22);
+    // A natural raised forearm puts the gloved hand around y≈1.13, exactly at
+    // the umbrella grip. Place the umbrella's shaft through that hand instead
+    // of leaving it floating near the torso. The canopy keeps its own sway in
+    // the animation; this only removes the initial random lean that would
+    // pull the shaft out of the hand.
+    rightArm.rotation.x = -0.86;
+    rightArm.rotation.z = -0.16;
+    rightArm.updateMatrix();
+    const handPos = new THREE.Vector3(0, -0.535, 0.004).applyMatrix4(rightArm.matrix);
+    umb.position.set(handPos.x, 0, handPos.z);
+    umb.rotation.x = 0;
+    umb.rotation.z = 0;
+    umb.userData.baseTilt = 0;
     visual.add(umb);
-    rightArm.rotation.x = -1.95;
-    rightArm.rotation.z = -0.18;
     leftArm.rotation.x = 0.05;
     leftLeg.rotation.x = 0.15;
     rightLeg.rotation.x = -0.15;
@@ -1038,15 +1317,19 @@ function buildCrowd(parent) {
 
   // --- left pavement
   const leftPavement = [
-    [-19.6, 14.0, -1, 0.86, true, 1.0, NEON.cyan],
-    [-22.3, 1.0, 1, 0.8, true, 0.95, NEON.pink],
-    [-24.6, -9.0, -1, 0.72, false, 1.02, NEON.violet],
-    [-27.8, -21.5, 1, 0.83, true, 0.97, NEON.amber],
-    [-20.7, -31.0, -1, 0.9, true, 1.0, NEON.cyan],
-    [-30.6, -46.0, 1, 0.77, true, 0.95, NEON.pink],
-    [-23.5, -57.0, -1, 0.86, false, 0.98, NEON.violet],
-    [-28.4, -68.0, 1, 0.9, true, 0.96, NEON.cyan],
-    [-24.5, -84.0, -1, 0.95, true, 1.0, NEON.amber],
+    // Keep the left walking lanes in the clear strip between the nearest
+    // shopfronts (x≈-26.9) and the kiosks/bikes. The old -27.8/-30.6 lanes
+    // ran through the L0 building volume, and the kerb-side lanes crossed the
+    // vending machines and parked bikes.
+    [-24.25, 14.0, -1, 0.86, true, 1.0, NEON.cyan],
+    [-24.75, 1.0, 1, 0.8, true, 0.95, NEON.pink],
+    [-25.15, -9.0, -1, 0.72, false, 1.02, NEON.violet],
+    [-25.55, -21.5, 1, 0.83, true, 0.97, NEON.amber],
+    [-24.45, -31.0, -1, 0.9, true, 1.0, NEON.cyan],
+    [-25.35, -46.0, 1, 0.77, true, 0.95, NEON.pink],
+    [-24.95, -57.0, -1, 0.86, false, 0.98, NEON.violet],
+    [-25.25, -68.0, 1, 0.9, true, 0.96, NEON.cyan],
+    [-24.65, -84.0, -1, 0.95, true, 1.0, NEON.amber],
   ];
   for (const [x, z, dir, speed, umbrella, scale, accent] of leftPavement) {
     push({ mode: 'z', x, y: 0.165, z, min: -95, max: 26, dir, speed, umbrella, scale, accent, clearUmbrella: true });
@@ -1054,13 +1337,15 @@ function buildCrowd(parent) {
 
   // --- right pavement
   const rightPavement = [
-    [19.5, 13.0, 1, 0.82, true, 1.0, NEON.cyan],
-    [22.2, 2.5, -1, 0.74, true, 0.92, NEON.pink],
-    [18.8, -11.0, 1, 0.86, false, 1.03, NEON.cyan],
-    [22.7, -21.0, -1, 0.78, true, 0.95, NEON.violet],
-    [19.6, -32.5, 1, 0.92, true, 0.98, NEON.amber],
-    [23.1, -39.5, -1, 0.7, false, 0.97, NEON.pink],
-    [21.2, -56.0, 1, 0.84, true, 0.95, NEON.cyan],
+    // Clear of the kiosks (x≈19.3–20.6), parked bikes (x≈19.45/21.9) and
+    // the new shopfront frames, while still in front of the R1–R3 shop walls.
+    [23.6, 13.0, 1, 0.82, true, 1.0, NEON.cyan],
+    [24.1, 2.5, -1, 0.74, true, 0.92, NEON.pink],
+    [24.55, -11.0, 1, 0.86, false, 1.03, NEON.cyan],
+    [23.85, -21.0, -1, 0.78, true, 0.95, NEON.violet],
+    [24.3, -32.5, 1, 0.92, true, 0.98, NEON.amber],
+    [24.7, -39.5, -1, 0.7, false, 0.97, NEON.pink],
+    [24.0, -56.0, 1, 0.84, true, 0.95, NEON.cyan],
   ];
   for (const [x, z, dir, speed, umbrella, scale, accent] of rightPavement) {
     push({ mode: 'z', x, y: 0.165, z, min: -75, max: 24, dir, speed, umbrella, scale, accent, clearUmbrella: true });
