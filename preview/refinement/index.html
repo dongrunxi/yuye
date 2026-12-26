@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>逐件精修 · 前后对比 · 霓虹雨夜</title>
+<style>
+:root { color-scheme: dark; --bg:#050912; --panel:#0a1220; --line:rgba(130,185,225,.16); --text:#dcebf7; --muted:#86a1b8; --cyan:#63e7ff; --pink:#ff67cf; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", system-ui, sans-serif; line-height:1.65; }
+a { color:var(--cyan); text-decoration:none; }
+a:hover { text-decoration:underline; }
+.hero { padding:64px clamp(22px,5vw,76px) 40px; background:radial-gradient(900px 400px at 14% 0%, rgba(57,206,255,.15), transparent 70%), radial-gradient(750px 380px at 90% 10%, rgba(255,76,200,.13), transparent 70%), linear-gradient(#07111d,#050912); border-bottom:1px solid var(--line); }
+.kicker { font-size:12px; letter-spacing:.24em; color:var(--cyan); opacity:.85; }
+h1 { font-size:clamp(30px,5vw,54px); margin:12px 0 10px; letter-spacing:.05em; }
+.lede { max-width:780px; margin:0; color:#a8c1d5; font-size:15px; }
+.actions { display:flex; flex-wrap:wrap; gap:12px; margin:24px 0 28px; }
+.btn { display:inline-flex; align-items:center; gap:8px; padding:10px 18px; border:1px solid rgba(99,231,255,.38); border-radius:999px; background:rgba(20,45,68,.45); color:#c9f5ff; font-size:14px; }
+.btn:hover { text-decoration:none; border-color:rgba(99,231,255,.8); }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; max-width:1050px; }
+.stat { border:1px solid var(--line); background:rgba(8,18,30,.65); border-radius:14px; padding:15px 17px; }
+.stat b { display:block; font-size:22px; color:#f2fbff; letter-spacing:.02em; }
+.stat span { font-size:12px; color:var(--muted); }
+main { width:min(1560px, calc(100% - 36px)); margin:0 auto; padding:45px 0 70px; }
+section.block { margin:0 0 58px; }
+.sec-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px 22px; margin:0 0 20px; }
+h2 { margin:0; font-size:clamp(22px,3vw,34px); letter-spacing:.06em; }
+h2 small { font-size:12px; letter-spacing:.18em; color:var(--muted); font-weight:400; margin-left:12px; }
+.sub { margin:0; color:var(--muted); font-size:14px; }
+.compare-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(460px,1fr)); gap:20px; }
+.shot { margin:0; border:1px solid var(--line); border-radius:16px; background:var(--panel); overflow:hidden; }
+.shot img { width:100%; height:auto; display:block; }
+.shot figcaption, .asset-card figcaption { padding:12px 15px 14px; display:flex; flex-direction:column; gap:3px; }
+.shot b, .asset-card b { font-size:14px; color:#e8f6ff; }
+.shot span, .asset-card span { font-size:12px; color:var(--muted); }
+.note { margin:16px 0 0; color:var(--muted); font-size:13px; }
+.note strong { color:#b7d7ea; font-weight:600; }
+.grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:20px; }
+.check-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(440px,1fr)); gap:20px; }
+.mobile-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(430px,1fr)); gap:20px; max-width:1100px; }
+.refine-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; }
+.refine-card { border:1px solid var(--line); border-radius:16px; padding:20px 21px; background:linear-gradient(160deg, rgba(15,30,48,.8), rgba(7,14,24,.8)); }
+.refine-card h3 { margin:0 0 10px; font-size:17px; color:#dff6ff; }
+.refine-card p, .refine-card li { color:#a8c0d3; font-size:13px; }
+.refine-card ul { margin:0; padding-left:18px; }
+.refine-card li + li { margin-top:6px; }
+.validation { margin-top:16px; border:1px solid var(--line); border-radius:16px; overflow:auto; background:var(--panel); }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th, td { padding:12px 16px; text-align:left; border-bottom:1px solid rgba(120,170,210,.1); }
+th { color:#a8c6dc; font-weight:600; background:rgba(15,30,48,.7); white-space:nowrap; }
+td:last-child { color:#e6f7ff; }
+.assets-intro { margin:0 0 18px; color:var(--muted); font-size:14px; }
+.overview-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:18px; margin:0 0 26px; }
+.overview { margin:0; border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--panel); }
+.overview img { width:100%; height:auto; display:block; }
+.overview figcaption { padding:10px 15px; font-size:12px; color:var(--muted); }
+.toc { display:flex; flex-wrap:wrap; gap:10px; margin:0 0 28px; }
+.chip { display:inline-flex; align-items:center; gap:9px; border:1px solid var(--line); border-radius:999px; padding:8px 15px; color:#cfe0ef; background:rgba(10,22,37,.75); font-size:13px; }
+.chip:hover { text-decoration:none; border-color:var(--accent); color:var(--accent); }
+.chip span { font-size:11px; color:var(--muted); }
+.category { margin:0 0 38px; }
+.cat-head { display:flex; align-items:baseline; gap:12px; margin:0 0 14px; border-bottom:1px solid var(--line); padding-bottom:9px; }
+.cat-head h3 { margin:0; font-size:20px; letter-spacing:.06em; }
+.cat-head span { font-size:12px; color:var(--muted); }
+.asset-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(430px,1fr)); gap:18px; }
+.asset-card { margin:0; border:1px solid var(--line); border-radius:16px; background:var(--panel); overflow:hidden; }
+.asset-card img { display:block; width:100%; height:auto; }
+.asset-card a:hover img { filter:brightness(1.06); }
+footer { border-top:1px solid var(--line); padding:28px clamp(22px,5vw,76px) 48px; color:var(--muted); font-size:13px; background:#04080f; }
+footer a { color:#9edff1; }
+@media (max-width: 620px) {
+  .compare-grid, .check-grid, .grid-2, .mobile-grid { grid-template-columns:1fr; }
+  .asset-grid { grid-template-columns:1fr; }
+  .hero { padding-top:42px; }
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="kicker">NEON RAIN · REFINEMENT PASS</div>
+  <h1>逐件精修 · 前后对比</h1>
+  <p class="lede">主场景与物件管理台共用同一套构建工厂，43 件物体逐件升级；默认机位、整体比例和原有交互保持不变。所有对比图都来自同一相机、同一视口。</p>
+  <div class="actions">
+    <a class="btn" href="../../index.html">打开主场景 ↗</a>
+    <a class="btn" href="../../admin.html">打开物件管理台 ↗</a>
+  </div>
+  <div class="stats">
+    <div class="stat"><b>43 / 43</b><span>物品全部加载成功</span></div>
+    <div class="stat"><b>730 → 1,282</b><span>主场景网格对象</span></div>
+    <div class="stat"><b>17.7 万 → 76.3 万</b><span>主场景三角面</span></div>
+    <div class="stat"><b>0</b><span>主场景与管理台控制台错误</span></div>
+  </div>
+</header>
+<main>
+  <section class="block" id="main-scene">
+    <div class="sec-head"><h2>主场景 <small>MAIN SCENE</small></h2><p class="sub">街景、天际线、俯瞰三个预设机位的前后对比。</p></div>
+    <div class="compare-grid"><figure class="shot"><img loading="lazy" src="compare-main-street.jpg" alt="街景预设"><figcaption><b>街景预设</b><span>构图与默认机位保持不变</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-main-skyline.jpg" alt="天际线预设"><figcaption><b>天际线预设</b><span>主塔、鲸鱼与高层灯牌</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-main-aerial.jpg" alt="俯瞰预设"><figcaption><b>俯瞰预设</b><span>屋顶、塔冠与街区层次</span></figcaption></figure></div>
+  </section>
+
+  <section class="block" id="asset-lab">
+    <div class="sec-head"><h2>物件管理台 <small>ASSET LAB</small></h2><p class="sub">玻璃盒、拎出后的暗场和手机竖屏；43 件物体与主场景共享同一套工厂。</p></div>
+    <div class="grid-2"><figure class="shot"><img loading="lazy" src="compare-admin-ui-box.jpg" alt="玻璃盒状态"><figcaption><b>玻璃盒状态</b><span>43 件物体 / 同一套共享工厂</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-admin-ui-clean.jpg" alt="拎出后的干净背景"><figcaption><b>拎出后的干净背景</b><span>同一相机，只留暗场与地面光</span></figcaption></figure></div>
+    <div class="mobile-grid" style="margin-top:20px"><figure class="shot"><img loading="lazy" src="compare-mobile.jpg" alt="手机竖屏主场景"><figcaption><b>手机竖屏主场景</b><span>390 × 844，保留默认移动机位与 HUD</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-asset-lab-mobile.jpg" alt="手机竖屏物件管理台"><figcaption><b>手机竖屏物件管理台</b><span>保留窄屏抽屉、拎出按钮与线框 / 旋转控件</span></figcaption></figure></div>
+  </section>
+
+  <section class="block" id="spatial">
+    <div class="sec-head"><h2>空间关系检查 <small>SPATIAL CHECKS</small></h2><p class="sub">用与基线相同的诊断机位检查悬空、穿模、重叠和接地关系。</p></div>
+    <div class="check-grid"><figure class="shot"><img loading="lazy" src="compare-diag-right-shops.jpg" alt="右侧店面"><figcaption><b>右侧店面</b><span>空调外机、通风百叶、店招与灯箱厚度</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-diag-left-shops.jpg" alt="左侧店面"><figcaption><b>左侧店面</b><span>落水管、招牌托架、店面细节与步行空间</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-diag-crosswalk.jpg" alt="路口与斑马线"><figcaption><b>路口与斑马线</b><span>栏杆缺口对齐；近景横道压暗为磨损漆面</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-diag-guideway.jpg" alt="高架轨道"><figcaption><b>高架轨道</b><span>箱梁、横梁、列车车门与底架细节</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-diag-skybridge.jpg" alt="玻璃天桥"><figcaption><b>玻璃天桥</b><span>吊架、扶手、灯带、柱子与楼体连接</span></figcaption></figure>
+<figure class="shot"><img loading="lazy" src="compare-diag-top.jpg" alt="俯视结构"><figcaption><b>俯视结构</b><span>屋顶设备、塔冠、天桥与轨道动线</span></figcaption></figure></div>
+    <p class="note"><strong>重点修复：</strong>玻璃天桥左端从悬空 2 米改为接入 L3 立面；新增/加宽的横道与栏杆缺口对齐；人行道行走线避开售货机、停靠摩托和店面；伞柄与雨伞、握把与手掌、脚蹬与靴底、车轮与支架重新对齐；补全壁挂空调、通风百叶、落水管、屋顶栏杆、检修梯/平台、店铺框架和招牌边框等结构层次。</p>
+  </section>
+
+  <section class="block" id="notes">
+    <div class="sec-head"><h2>精修改动 <small>REFINEMENT LOG</small></h2><p class="sub">不改变风格与构图的前提下，逐层补充结构、到角、边缘厚度、机械细节和装饰。</p></div>
+    <div class="refine-grid">
+      <article class="refine-card"><h3>建筑与街具</h3><ul><li>壁挂空调、百叶、落水管、屋顶栏杆、检修梯与服务平台。</li><li>店招外壳、金属边框、檐口、立柱与灯光池。</li><li>路缘石倒角、排水沟、斑马线、栏杆缺口与街道标识。</li></ul></article>
+      <article class="refine-card"><h3>交通工具与高架</h3><ul><li>列车车体、车门、窗框、底架与受电/导向细节。</li><li>轨道箱梁、横梁、传感器、电缆槽与维护构件。</li><li>天桥吊架、扶手、灯带、玻璃与柱脚重做连接。</li></ul></article>
+      <article class="refine-card"><h3>角色、雨具与摩托</h3><ul><li>行人的面部遮挡、耳机、手套、靴子、雨衣领口和背包带。</li><li>雨伞实体伞骨、伞沿、加强套环、握把和弯钩伞柄；伞柄对齐右手。</li><li>摩托轮毂/胎纹/刹车盘、货箱护角、骑手护具和脚蹬接触。</li></ul></article>
+      <article class="refine-card"><h3>程序化贴图</h3><ul><li>窗格、灯牌、店面、外卖箱、路牌与湿路面重新绘制细节，并保持共享素材。</li><li>招牌扫描线、轻微闪烁与信号撕裂逻辑保留。</li></ul></article>
+      <article class="refine-card"><h3>空间与接地</h3><ul><li>天桥接入 L3、招牌与立面间距修正。</li><li>行人与停靠摩托/售货机/栏杆错位；行人路线移入净空带。</li><li>伞柄、支架、轮胎、脚蹬、靴底与地面高度统一。</li></ul></article>
+      <article class="refine-card"><h3>共享与验证</h3><ul><li>所有改动仍在 <code>assetLibrary</code> 注册的共享工厂中完成。</li><li>43/43 管理台物件加载成功；搜索、筛选、线框、旋转、拎出、方向键和移动端布局回归通过。</li><li>主场景与管理台控制台均无错误。</li></ul></article>
+    </div>
+    <div class="validation">
+      <table>
+        <thead><tr><th>回归指标（本地验证）</th><th>精修前</th><th>精修后</th></tr></thead>
+        <tbody>
+          <tr><td>主场景网格对象数</td><td>730</td><td>1,282</td></tr>
+          <tr><td>主场景三角面数</td><td>177,115</td><td>763,045</td></tr>
+          <tr><td>直接渲染 draw calls</td><td>650</td><td>772</td></tr>
+          <tr><td>Asset Lab 可加载物件</td><td>43 / 43</td><td>43 / 43</td></tr>
+          <tr><td>控制台错误</td><td>0</td><td>0</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">数据采集环境：本地 Tabbit 软件渲染，1600×900，DPR 1；直接调用 <code>renderer.render</code> 一次并读取统计。细节几何与透明材质增加后，三角面数和耗时明显高于 v1.0.0 基线；页面保留像素比动态降级，实际 GPU 设备请以本地帧率为准。</p>
+  </section>
+
+  <section class="block" id="assets">
+    <div class="sec-head"><h2>43 件物体逐件对比 <small>ITEM BY ITEM</small></h2><p class="sub">点击任意对比图查看 1180×680 原图。所有单品都来自主场景同一个工厂，管理台内只做展示归一化。</p></div>
+    <div class="overview-row">
+      <figure class="overview"><a href="assets-overview-before.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets-overview-before.jpg" alt="精修前全部 43 件物体缩略总览"></a><figcaption>精修前 · 43 件总览</figcaption></figure>
+      <figure class="overview"><a href="assets-overview-after.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets-overview-after.jpg" alt="精修后全部 43 件物体缩略总览"></a><figcaption>精修后 · 43 件总览</figcaption></figure>
+    </div>
+    <nav class="toc" aria-label="物件分类"><a class="chip" href="#cat-hologram" style="--accent:#5fe8ff">全息 <span>1</span></a><a class="chip" href="#cat-characters" style="--accent:#ff77d8">角色 <span>7</span></a><a class="chip" href="#cat-vehicles" style="--accent:#7fc4ff">载具 <span>5</span></a><a class="chip" href="#cat-architecture" style="--accent:#a893ff">建筑 <span>17</span></a><a class="chip" href="#cat-signage" style="--accent:#ff9e7a">招牌 <span>10</span></a><a class="chip" href="#cat-street" style="--accent:#ffd06d">街具 <span>3</span></a></nav>
+    <section class="category" id="cat-hologram">
+  <div class="cat-head"><h3 style="color:#5fe8ff">全息</h3><span>1 件</span></div>
+  <div class="asset-grid">
+    <figure class="asset-card" style="--accent:#5fe8ff">
+  <a href="assets/hologram-whale.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/hologram-whale.jpg" alt="全息鲸鱼 精修前后对比"></a>
+  <figcaption><b>全息鲸鱼</b><span>HOLOGRAM WHALE · hologram-whale</span></figcaption>
+</figure>
+  </div>
+</section><section class="category" id="cat-characters">
+  <div class="cat-head"><h3 style="color:#ff77d8">角色</h3><span>7 件</span></div>
+  <div class="asset-grid">
+    <figure class="asset-card" style="--accent:#ff77d8">
+  <a href="assets/courier.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/courier.jpg" alt="霓虹骑手 精修前后对比"></a>
+  <figcaption><b>霓虹骑手</b><span>NEON COURIER · courier</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff77d8">
+  <a href="assets/parked-bike-violet.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/parked-bike-violet.jpg" alt="街边摩托 · 紫 精修前后对比"></a>
+  <figcaption><b>街边摩托 · 紫</b><span>PARKED BIKE · VIOLET · parked-bike-violet</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff77d8">
+  <a href="assets/parked-bike-teal.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/parked-bike-teal.jpg" alt="街边摩托 · 青 精修前后对比"></a>
+  <figcaption><b>街边摩托 · 青</b><span>PARKED BIKE · TEAL · parked-bike-teal</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff77d8">
+  <a href="assets/walker-clear-umbrella.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/walker-clear-umbrella.jpg" alt="透明伞行人 精修前后对比"></a>
+  <figcaption><b>透明伞行人</b><span>WALKER · CLEAR UMBRELLA · walker-clear-umbrella</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff77d8">
+  <a href="assets/walker-hooded.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/walker-hooded.jpg" alt="连帽夜行者 精修前后对比"></a>
+  <figcaption><b>连帽夜行者</b><span>HOODED WALKER · walker-hooded</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff77d8">
+  <a href="assets/walker-amber.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/walker-amber.jpg" alt="暖光行人 精修前后对比"></a>
+  <figcaption><b>暖光行人</b><span>WALKER · AMBER · walker-amber</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff77d8">
+  <a href="assets/clear-umbrella.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/clear-umbrella.jpg" alt="透明雨伞 精修前后对比"></a>
+  <figcaption><b>透明雨伞</b><span>CLEAR UMBRELLA · clear-umbrella</span></figcaption>
+</figure>
+  </div>
+</section><section class="category" id="cat-vehicles">
+  <div class="cat-head"><h3 style="color:#7fc4ff">载具</h3><span>5 件</span></div>
+  <div class="asset-grid">
+    <figure class="asset-card" style="--accent:#7fc4ff">
+  <a href="assets/maglev-train.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/maglev-train.jpg" alt="磁浮列车 精修前后对比"></a>
+  <figcaption><b>磁浮列车</b><span>MAGLEV TRAIN · maglev-train</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#7fc4ff">
+  <a href="assets/guideway.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/guideway.jpg" alt="高架轨道 精修前后对比"></a>
+  <figcaption><b>高架轨道</b><span>ELEVATED GUIDEWAY · guideway</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#7fc4ff">
+  <a href="assets/flyer-cyan.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/flyer-cyan.jpg" alt="飞行器 · 青 精修前后对比"></a>
+  <figcaption><b>飞行器 · 青</b><span>FLYER · CYAN · flyer-cyan</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#7fc4ff">
+  <a href="assets/flyer-magenta.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/flyer-magenta.jpg" alt="飞行器 · 洋红 精修前后对比"></a>
+  <figcaption><b>飞行器 · 洋红</b><span>FLYER · MAGENTA · flyer-magenta</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#7fc4ff">
+  <a href="assets/flyer-amber.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/flyer-amber.jpg" alt="飞行器 · 琥珀 精修前后对比"></a>
+  <figcaption><b>飞行器 · 琥珀</b><span>FLYER · AMBER · flyer-amber</span></figcaption>
+</figure>
+  </div>
+</section><section class="category" id="cat-architecture">
+  <div class="cat-head"><h3 style="color:#a893ff">建筑</h3><span>17 件</span></div>
+  <div class="asset-grid">
+    <figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/main-tower.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/main-tower.jpg" alt="霓虹主塔 精修前后对比"></a>
+  <figcaption><b>霓虹主塔</b><span>NEO TOWER · main-tower</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-L0.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-L0.jpg" alt="雨夜电玩城 精修前后对比"></a>
+  <figcaption><b>雨夜电玩城</b><span>NEON ARCADE · building-L0</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-L1.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-L1.jpg" alt="数据银行 精修前后对比"></a>
+  <figcaption><b>数据银行</b><span>DATA BANK · building-L1</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-L2.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-L2.jpg" alt="圆靶广场 精修前后对比"></a>
+  <figcaption><b>圆靶广场</b><span>TARGET PLAZA · building-L2</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-L3.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-L3.jpg" alt="菱形画廊 精修前后对比"></a>
+  <figcaption><b>菱形画廊</b><span>DIAMOND GALLERY · building-L3</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-L4.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-L4.jpg" alt="紫罗兰大厦 精修前后对比"></a>
+  <figcaption><b>紫罗兰大厦</b><span>VIOLET TOWER · building-L4</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-L5.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-L5.jpg" alt="雨幕饭店 精修前后对比"></a>
+  <figcaption><b>雨幕饭店</b><span>RAIN VEIL HOTEL · building-L5</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-L6.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-L6.jpg" alt="远岸公寓 精修前后对比"></a>
+  <figcaption><b>远岸公寓</b><span>FAR SHORE BLOCK · building-L6</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-R0.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-R0.jpg" alt="梦游百货 精修前后对比"></a>
+  <figcaption><b>梦游百货</b><span>DREAM STATE · building-R0</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-R1.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-R1.jpg" alt="天桥入口 精修前后对比"></a>
+  <figcaption><b>天桥入口</b><span>SKYBRIDGE GATE · building-R1</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-R2.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-R2.jpg" alt="竖屏大厦 精修前后对比"></a>
+  <figcaption><b>竖屏大厦</b><span>VERTICAL TOWER · building-R2</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-R3.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-R3.jpg" alt="广告塔 精修前后对比"></a>
+  <figcaption><b>广告塔</b><span>AD TOWER · building-R3</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-R4.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-R4.jpg" alt="霓虹中心 精修前后对比"></a>
+  <figcaption><b>霓虹中心</b><span>NEON CENTRAL · building-R4</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-R5.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-R5.jpg" alt="雨幕酒店 精修前后对比"></a>
+  <figcaption><b>雨幕酒店</b><span>RAIN HOTEL · building-R5</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/building-R6.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/building-R6.jpg" alt="东岸之眼 精修前后对比"></a>
+  <figcaption><b>东岸之眼</b><span>EAST EYE · building-R6</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/skybridge.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/skybridge.jpg" alt="玻璃天桥 精修前后对比"></a>
+  <figcaption><b>玻璃天桥</b><span>GLASS SKYBRIDGE · skybridge</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#a893ff">
+  <a href="assets/shopfront.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/shopfront.jpg" alt="街角店面 精修前后对比"></a>
+  <figcaption><b>街角店面</b><span>SHOPFRONT · shopfront</span></figcaption>
+</figure>
+  </div>
+</section><section class="category" id="cat-signage">
+  <div class="cat-head"><h3 style="color:#ff9e7a">招牌</h3><span>10 件</span></div>
+  <div class="asset-grid">
+    <figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-target.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-target.jpg" alt="圆靶灯牌 精修前后对比"></a>
+  <figcaption><b>圆靶灯牌</b><span>TARGET LIGHTBOX · sign-target</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-diamond.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-diamond.jpg" alt="菱形灯牌 精修前后对比"></a>
+  <figcaption><b>菱形灯牌</b><span>DIAMOND LIGHTBOX · sign-diamond</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-vertical.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-vertical.jpg" alt="竖排灯箱 精修前后对比"></a>
+  <figcaption><b>竖排灯箱</b><span>VERTICAL LIGHTBOX · sign-vertical</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-vertical-neon.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-vertical-neon.jpg" alt="竖排霓虹字 精修前后对比"></a>
+  <figcaption><b>竖排霓虹字</b><span>VERTICAL NEON · sign-vertical-neon</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-wide.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-wide.jpg" alt="宽幅广告 精修前后对比"></a>
+  <figcaption><b>宽幅广告</b><span>WIDE BILLBOARD · sign-wide</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-stripes.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-stripes.jpg" alt="斜纹灯牌 精修前后对比"></a>
+  <figcaption><b>斜纹灯牌</b><span>STRIPE BOARD · sign-stripes</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-data.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-data.jpg" alt="数据面板 精修前后对比"></a>
+  <figcaption><b>数据面板</b><span>DATA PANEL · sign-data</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-glyph.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-glyph.jpg" alt="汉字霓虹 精修前后对比"></a>
+  <figcaption><b>汉字霓虹</b><span>GLYPH NEON · sign-glyph</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-glyph-vertical.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-glyph-vertical.jpg" alt="竖排霓虹 · 框 精修前后对比"></a>
+  <figcaption><b>竖排霓虹 · 框</b><span>GLYPH STACK · sign-glyph-vertical</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ff9e7a">
+  <a href="assets/sign-glyph-tile.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/sign-glyph-tile.jpg" alt="字形方块 精修前后对比"></a>
+  <figcaption><b>字形方块</b><span>GLYPH TILE · sign-glyph-tile</span></figcaption>
+</figure>
+  </div>
+</section><section class="category" id="cat-street">
+  <div class="cat-head"><h3 style="color:#ffd06d">街具</h3><span>3 件</span></div>
+  <div class="asset-grid">
+    <figure class="asset-card" style="--accent:#ffd06d">
+  <a href="assets/street-lamp.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/street-lamp.jpg" alt="街灯 精修前后对比"></a>
+  <figcaption><b>街灯</b><span>STREET LAMP · street-lamp</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ffd06d">
+  <a href="assets/vending-machine.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/vending-machine.jpg" alt="自动售货机 精修前后对比"></a>
+  <figcaption><b>自动售货机</b><span>VENDING KIOSK · vending-machine</span></figcaption>
+</figure><figure class="asset-card" style="--accent:#ffd06d">
+  <a href="assets/harbor-sign.jpg" target="_blank" rel="noopener"><img loading="lazy" src="assets/harbor-sign.jpg" alt="新港路牌 精修前后对比"></a>
+  <figcaption><b>新港路牌</b><span>HARBOR SIGN GANTRY · harbor-sign</span></figcaption>
+</figure>
+  </div>
+</section>
+  </section>
+</main>
+<footer>
+  <p>截图生成于本地测试构建；主场景入口 <a href="../../index.html">index.html</a>，物件管理台入口 <a href="../../admin.html">admin.html</a>。图片均可在本目录中直接打开，无需额外脚本。</p>
+  <p>本页仅用于精修前后对比与验收，不参与运行时加载。</p>
+</footer>
+</body>
+</html>

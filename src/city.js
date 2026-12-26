@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   NEON,
@@ -38,6 +39,13 @@ let backingMat;
 let beaconMat;
 let streetMetal;
 let pavementMat;
+let trimMat;
+let frameMat;
+let grilleMat;
+let lensMat;
+let darkGlassMat;
+let tactileMat;
+let vendingBodyMat;
 
 const neonCache = new Map();
 // Axis-aligned building volumes used by the camera collision pass in main.js.
@@ -88,6 +96,22 @@ function initMaterials() {
   streetMetal = pbr(0x1e2a3d, { roughness: 0.32, metalness: 0.86 });
   pavementMat = pbr(0x101725, { roughness: 0.36, metalness: 0.4, map: createPavementTexture() });
   pavementMat.map.anisotropy = 8;
+  trimMat = pbr(0x101b2d, { roughness: 0.38, metalness: 0.66 });
+  frameMat = pbr(0x070d18, { roughness: 0.42, metalness: 0.72 });
+  grilleMat = pbr(0x04080f, { roughness: 0.82, metalness: 0.22 });
+  lensMat = new THREE.MeshStandardMaterial({
+    color: 0xa9d8ff,
+    roughness: 0.16,
+    metalness: 0.08,
+    transparent: true,
+    opacity: 0.24,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: true,
+  });
+  darkGlassMat = pbr(0x0a2038, { roughness: 0.12, metalness: 0.6, emissive: 0x0a2c4a, emissiveIntensity: 0.45 });
+  tactileMat = pbr(0x6a5320, { roughness: 0.74, metalness: 0.16 });
+  vendingBodyMat = pbr(0x0b1728, { roughness: 0.32, metalness: 0.65 });
 }
 
 /* ------------------------------------------------------------------ *
@@ -106,6 +130,91 @@ function mesh(geometry, material, x = 0, y = 0, z = 0) {
 
 function boxAt(w, h, d, material, x = 0, y = 0, z = 0) {
   return mesh(new THREE.BoxGeometry(w, h, d), material, x, y, z);
+}
+
+/**
+ * Small geometry batcher used by the architectural detail passes. Each bucket
+ * becomes one mesh per material, so a building can carry hundreds of chamfers,
+ * bolts, fins and brackets without hundreds of draw calls (the Asset Lab does
+ * not run the scene-wide merge pass).
+ */
+function createDetailBatch() {
+  const buckets = new Map();
+
+  const push = (geometry, material, matrix) => {
+    let g = geometry;
+    if (g.index) {
+      const plain = g.toNonIndexed();
+      g.dispose();
+      g = plain;
+    }
+    if (matrix) g.applyMatrix4(matrix);
+    let list = buckets.get(material);
+    if (!list) {
+      list = [];
+      buckets.set(material, list);
+    }
+    list.push(g);
+  };
+
+  const transform = (x, y, z, rx, ry, rz) => new THREE.Matrix4().compose(
+    new THREE.Vector3(x, y, z),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)),
+    new THREE.Vector3(1, 1, 1),
+  );
+
+  const add = (geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
+    push(geometry, material, transform(x, y, z, rx, ry, rz));
+  };
+
+  return {
+    add,
+    addTransformed(geometry, material, matrix) {
+      push(geometry, material, matrix);
+    },
+    box(material, w, h, d, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+      add(new THREE.BoxGeometry(w, h, d), material, x, y, z, rx, ry, rz);
+    },
+    rounded(material, w, h, d, radius, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, segments = 1) {
+      add(new RoundedBoxGeometry(w, h, d, segments, radius), material, x, y, z, rx, ry, rz);
+    },
+    cylinder(material, rTop, rBottom, height, segments, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+      add(new THREE.CylinderGeometry(rTop, rBottom, height, segments), material, x, y, z, rx, ry, rz);
+    },
+    beam(material, a, b, width, thickness = width) {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const dz = b[2] - a[2];
+      const len = Math.hypot(dx, dy, dz);
+      if (len < 0.001) return;
+      const quat = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(1, 0, 0),
+        new THREE.Vector3(dx / len, dy / len, dz / len),
+      );
+      const matrix = new THREE.Matrix4().compose(
+        new THREE.Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2),
+        quat,
+        new THREE.Vector3(1, 1, 1),
+      );
+      push(new THREE.BoxGeometry(len, thickness, width), material, matrix);
+    },
+    flush(parent, name) {
+      for (const [material, geos] of buckets) {
+        let geometry;
+        if (geos.length === 1) {
+          geometry = geos[0];
+        } else {
+          geometry = mergeGeometries(geos, false);
+          for (const g of geos) g.dispose();
+        }
+        if (!geometry) continue;
+        const m = new THREE.Mesh(geometry, material);
+        m.name = name;
+        parent.add(m);
+      }
+      buckets.clear();
+    },
+  };
 }
 
 function scaleUV(geometry, su, sv) {
@@ -190,8 +299,12 @@ export function addBillboard(parent, spec) {
   holder.rotation.y = rotY;
   parent.add(holder);
 
+  const detail = createDetailBatch();
+
   if (!isAdditive && backing) {
-    const back = boxAt(width + 0.3, height + 0.3, 0.16, backingMat, 0, 0, -0.1);
+    // Chamfered lightbox shell. The face plane stays 0.035 in front of the
+    // holder; the shell sits behind it, so the artwork is never covered.
+    const back = mesh(new RoundedBoxGeometry(width + 0.36, height + 0.36, 0.2, 1, 0.055), backingMat, 0, 0, -0.11);
     back.name = 'sign-backing';
     holder.add(back);
     // small mounting brackets
@@ -216,6 +329,58 @@ export function addBillboard(parent, spec) {
     holder.add(boxAt(t, height + 0.44, 0.12, fmat, width / 2 + 0.16, 0, 0.03));
   }
 
+  if (!isAdditive) {
+    // Dark perimeter rim sits just outside the artwork; corner bolts sit on
+    // the rim, not on the texture.
+    const rimT = 0.13;
+    const rimZ = backing ? -0.015 : -0.035;
+    detail.box(frameMat, width + 0.34, rimT, 0.16, 0, height / 2 + 0.085, rimZ);
+    detail.box(frameMat, width + 0.34, rimT, 0.16, 0, -height / 2 - 0.085, rimZ);
+    detail.box(frameMat, rimT, height + 0.34, 0.16, -width / 2 - 0.085, 0, rimZ);
+    detail.box(frameMat, rimT, height + 0.34, 0.16, width / 2 + 0.085, 0, rimZ);
+    for (const sx of [-1, 1]) {
+      for (const sy of [-1, 1]) {
+        detail.cylinder(
+          steelMat, 0.045, 0.045, 0.055, 6,
+          sx * (width / 2 + 0.085), sy * (height / 2 + 0.085), rimZ + 0.08,
+          Math.PI / 2, 0, 0,
+        );
+      }
+    }
+
+    if (backing) {
+      // Rear inspection hatch.
+      detail.rounded(frameMat, width * 0.52, Math.max(0.4, height * 0.42), 0.05, 0.02, 0, 0, -0.235);
+      for (const sx of [-1, 1]) {
+        for (const sy of [-1, 1]) {
+          detail.cylinder(
+            steelMat, 0.028, 0.028, 0.03, 6,
+            sx * width * 0.22, sy * height * 0.17, -0.262,
+            Math.PI / 2, 0, 0,
+          );
+        }
+      }
+      // Wall mounting rails and a spine; they extend behind the box into the
+      // facade, reading as short brackets when the sign is viewed from an angle.
+      detail.box(darkMetal, width * 0.62, 0.11, 0.28, 0, height * 0.28, -0.35);
+      detail.box(darkMetal, width * 0.62, 0.11, 0.28, 0, -height * 0.28, -0.35);
+      detail.box(darkMetal, 0.12, height * 0.52, 0.18, 0, 0, -0.3);
+      // Junction box and feed conduit.
+      detail.box(grilleMat, 0.24, 0.34, 0.12, width * 0.34, -height * 0.34, -0.26);
+      detail.box(frameMat, 0.04, Math.max(0.4, height * 0.24), 0.04, width * 0.34, -height * 0.2, -0.225);
+    }
+  } else {
+    // Overlay signs stay airy: only thin hangers and small corner clamps.
+    for (const sx of [-1, 1]) {
+      detail.box(steelMat, 0.05, 0.14, 0.05, sx * width * 0.28, height / 2 + 0.07, -0.02);
+      detail.box(steelMat, 0.05, 0.14, 0.05, sx * width * 0.28, -height / 2 - 0.07, -0.02);
+      detail.box(steelMat, 0.08, 0.03, 0.05, sx * (width / 2 + 0.02), height / 2 - 0.02, -0.02);
+      detail.box(steelMat, 0.08, 0.03, 0.05, sx * (width / 2 + 0.02), -height / 2 + 0.02, -0.02);
+    }
+  }
+
+  detail.flush(holder, isAdditive ? 'sign-hanger' : 'sign-housing');
+
   return holder;
 }
 
@@ -234,17 +399,36 @@ function addRoofExtras(group, spec, beaconGlow = true) {
   const blockW = roof === 'spire' ? w * 0.28 : w * 0.38;
   const blockD = roof === 'spire' ? d * 0.28 : d * 0.38;
   const blockH = roof === 'spire' ? 2.6 : 3.2;
-  const block = boxAt(blockW, blockH, blockD, roofMat, 0, capTop + blockH / 2, 0);
+  const block = mesh(
+    new RoundedBoxGeometry(blockW, blockH, blockD, 1, 0.09),
+    roofMat,
+    0,
+    capTop + blockH / 2,
+    0,
+  );
   group.add(block);
+
+  const blockTop = capTop + blockH;
+  // Overhanging coping on the roof plant room.
+  group.add(mesh(
+    new RoundedBoxGeometry(blockW + 0.32, 0.16, blockD + 0.32, 1, 0.045),
+    capMat,
+    0,
+    blockTop + 0.08,
+    0,
+  ));
 
   if (spec.roofNeon !== false) {
     const nmat = getNeon(spec.neon || NEON.cyan, 1.5);
-    group.add(boxAt(blockW + 0.18, 0.1, 0.12, nmat, 0, capTop + blockH, blockD / 2 + 0.06));
+    group.add(boxAt(blockW + 0.18, 0.1, 0.12, nmat, 0, blockTop - 0.2, blockD / 2 + 0.065));
   }
 
-  let mastTop = capTop + blockH;
+  let mastTop = blockTop + 0.16;
   if (roof === 'antenna' || roof === 'spire') {
     const mastHeight = spec.mastHeight ?? (roof === 'spire' ? 12 + (spec.seed % 7) * 1.7 : 7 + (spec.seed % 5) * 1.6);
+    // Stepped mast: a heavy socket, the thin mast, then the beacon foot.
+    group.add(mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.36, 8), steelMat, 0, mastTop + 0.18, 0));
+    group.add(mesh(new THREE.CylinderGeometry(0.15, 0.22, 0.5, 8), darkMetal, 0, mastTop + 0.6, 0));
     const mast = boxAt(0.18, mastHeight, 0.18, darkMetal, 0, mastTop + mastHeight / 2, 0);
     group.add(mast);
     if (roof === 'spire') {
@@ -253,6 +437,7 @@ function addRoofExtras(group, spec, beaconGlow = true) {
       group.add(cone);
     }
     mastTop += mastHeight;
+    group.add(mesh(new THREE.CylinderGeometry(0.12, 0.2, 0.3, 8), steelMat, 0, mastTop - 0.1, 0));
     const beacon = mesh(new THREE.SphereGeometry(0.17, 8, 8), beaconMat, 0, mastTop + 0.1, 0);
     group.add(beacon);
     if (beaconGlow && spec.glowBeacon) {
@@ -284,6 +469,407 @@ function addEdgeNeon(group, spec, colors = {}) {
 
 function sideOf(spec) {
   return spec.side ?? (spec.x < 0 ? 1 : -1);
+}
+
+function buildingDetailLevel(spec) {
+  if (spec.style === 'far') return 0;
+  if (spec.style === 'back') return 1;
+  return 2;
+}
+
+/** Wall-mounted air-conditioning condenser, merged into the building batch. */
+function addACUnit(batch, { face, side, w, d, u, y, scale = 1 }) {
+  const width = 1.0 * scale;
+  const height = 0.72 * scale;
+  const depth = 0.4 * scale;
+  const out = 0.02;
+
+  if (face === 'side') {
+    const x = side * (w / 2 + depth / 2 + out);
+    const outerX = side * (w / 2 + depth + out);
+    batch.rounded(steelMat, depth, height, width, 0.06 * scale, x, y, u);
+    batch.cylinder(grilleMat, 0.21 * scale, 0.21 * scale, 0.05, 12, outerX, y + 0.06 * scale, u, 0, 0, Math.PI / 2);
+    batch.cylinder(steelMat, 0.07 * scale, 0.07 * scale, 0.07, 8, outerX, y + 0.06 * scale, u, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 4; i++) {
+      batch.box(grilleMat, 0.04, 0.028 * scale, width * 0.78, outerX, y - 0.17 * scale + i * 0.1 * scale, u);
+    }
+    batch.box(darkMetal, depth + 0.14, 0.05, width * 0.86, side * (w / 2 + depth / 2 + 0.05), y - height / 2 - 0.06, u);
+    batch.box(darkMetal, 0.07, 0.3, 0.07, side * (w / 2 + depth * 0.78), y - height / 2 - 0.16, u - width * 0.32);
+    batch.box(darkMetal, 0.07, 0.3, 0.07, side * (w / 2 + depth * 0.78), y - height / 2 - 0.16, u + width * 0.32);
+  } else {
+    const z = d / 2 + depth / 2 + out;
+    const outerZ = d / 2 + depth + out;
+    batch.rounded(steelMat, width, height, depth, 0.06 * scale, u, y, z);
+    batch.cylinder(grilleMat, 0.21 * scale, 0.21 * scale, 0.05, 12, u, y + 0.06 * scale, outerZ, Math.PI / 2, 0, 0);
+    batch.cylinder(steelMat, 0.07 * scale, 0.07 * scale, 0.07, 8, u, y + 0.06 * scale, outerZ, Math.PI / 2, 0, 0);
+    for (let i = 0; i < 4; i++) {
+      batch.box(grilleMat, width * 0.78, 0.028 * scale, 0.04, u, y - 0.17 * scale + i * 0.1 * scale, outerZ);
+    }
+    batch.box(darkMetal, width * 0.86, 0.05, depth + 0.14, u, y - height / 2 - 0.06, d / 2 + depth / 2 + 0.05);
+    batch.box(darkMetal, 0.07, 0.3, 0.07, u - width * 0.32, y - height / 2 - 0.16, d / 2 + depth * 0.78);
+    batch.box(darkMetal, 0.07, 0.3, 0.07, u + width * 0.32, y - height / 2 - 0.16, d / 2 + depth * 0.78);
+  }
+}
+
+/** Slatted ventilation louver. */
+function addLouver(batch, { face, side, w, d, u, y, scale = 1 }) {
+  const width = 0.95 * scale;
+  const height = 1.0 * scale;
+  const depth = 0.07 * scale;
+  if (face === 'side') {
+    batch.box(frameMat, depth, height, width, side * (w / 2 + depth / 2 + 0.01), y, u);
+    const outerX = side * (w / 2 + depth + 0.02);
+    for (let i = 0; i < 5; i++) {
+      batch.box(grilleMat, 0.05 * scale, 0.09 * scale, width * 0.86, outerX, y - height * 0.32 + i * height * 0.16, u);
+    }
+  } else {
+    batch.box(frameMat, width, height, depth, u, y, d / 2 + depth / 2 + 0.01);
+    const outerZ = d / 2 + depth + 0.02;
+    for (let i = 0; i < 5; i++) {
+      batch.box(grilleMat, width * 0.86, 0.09 * scale, 0.05 * scale, u, y - height * 0.32 + i * height * 0.16, outerZ);
+    }
+  }
+}
+
+/** Slim downpipe with wall clamps and a shoe at pavement level. */
+function addDownpipe(batch, { face, side, w, d, u, yBottom, yTop }) {
+  const height = yTop - yBottom;
+  if (height < 1.4) return;
+  const r = 0.06;
+  if (face === 'side') {
+    const x = side * (w / 2 + 0.06);
+    batch.cylinder(darkMetal, r, r, height, 6, x, (yBottom + yTop) / 2, u);
+    for (let y = yBottom + 1.0; y < yTop - 0.5; y += 4.2) {
+      batch.box(steelMat, 0.16, 0.06, 0.17, side * (w / 2 + 0.035), y, u);
+    }
+    batch.box(darkMetal, 0.22, 0.16, 0.22, side * (w / 2 + 0.1), yBottom + 0.06, u);
+  } else {
+    const z = d / 2 + 0.06;
+    batch.cylinder(darkMetal, r, r, height, 6, u, (yBottom + yTop) / 2, z);
+    for (let y = yBottom + 1.0; y < yTop - 0.5; y += 4.2) {
+      batch.box(steelMat, 0.17, 0.06, 0.16, u, y, d / 2 + 0.035);
+    }
+    batch.box(darkMetal, 0.22, 0.16, 0.22, u, yBottom + 0.06, d / 2 + 0.1);
+  }
+}
+
+/** Roof plant, vents, small antennas and navigation-light posts. */
+function addRoofGear(batch, spec, level, rng) {
+  if (level <= 0) return;
+  const { w, d, h, seed = 1 } = spec;
+  const roofTop = spec.cap === false ? h : h + 0.34;
+  const tower = spec.towerTier === true;
+  const sx = rng.sign();
+  const sz = rng.sign();
+  const edgeX = w / 2 - 1.9;
+  const edgeZ = d / 2 - 1.9;
+
+  const p1 = {
+    x: sx * (tower ? edgeX : w * 0.32),
+    z: sz * (tower ? edgeZ : d * 0.3),
+  };
+  const p2 = {
+    x: -sx * (tower ? edgeX : w * 0.26),
+    z: -sz * (tower ? edgeZ : d * 0.25),
+  };
+  const p3 = {
+    x: -sx * (tower ? edgeX : w * 0.3),
+    z: sz * (tower ? edgeZ : d * 0.28),
+  };
+  const bw = Math.min(1.7, Math.max(0.95, w * 0.09));
+  const bd = Math.min(1.35, Math.max(0.85, d * 0.085));
+
+  // Primary plant room with a top fan and side louver strips.
+  batch.rounded(steelMat, bw, 0.8, bd, 0.07, p1.x, roofTop + 0.4, p1.z);
+  batch.cylinder(grilleMat, Math.min(bw, bd) * 0.28, Math.min(bw, bd) * 0.28, 0.06, 12, p1.x, roofTop + 0.83, p1.z);
+  batch.cylinder(steelMat, Math.min(bw, bd) * 0.11, Math.min(bw, bd) * 0.11, 0.08, 8, p1.x, roofTop + 0.84, p1.z);
+  for (let i = 0; i < 2; i++) {
+    batch.box(grilleMat, bw * 0.72, 0.06, 0.04, p1.x, roofTop + 0.2 + i * 0.14, p1.z + sz * (bd / 2 + 0.026));
+  }
+
+  // Secondary unit and a tall vent stack.
+  batch.rounded(trimMat, bw * 0.72, 0.62, bd * 0.8, 0.055, p2.x, roofTop + 0.31, p2.z);
+  batch.cylinder(darkMetal, 0.07, 0.09, 1.0, 6, p3.x, roofTop + 0.5, p3.z);
+  batch.cylinder(steelMat, 0.13, 0.13, 0.07, 8, p3.x, roofTop + 1.04, p3.z);
+
+  if (level >= 2) {
+    // A second flue, a slim antenna and a nav-light socket on taller blocks.
+    batch.cylinder(darkMetal, 0.055, 0.075, 0.8, 6, p3.x + 0.36, roofTop + 0.4, p3.z - 0.3);
+    batch.cylinder(steelMat, 0.105, 0.105, 0.06, 8, p3.x + 0.36, roofTop + 0.83, p3.z - 0.3);
+    const ax = p2.x + sx * 0.45;
+    const az = p2.z - sz * 0.42;
+    const mastH = 2.0 + (seed % 3) * 0.35;
+    batch.box(steelMat, 0.07, mastH, 0.07, ax, roofTop + mastH / 2, az);
+    batch.box(steelMat, 0.62, 0.045, 0.045, ax, roofTop + mastH * 0.82, az);
+    batch.box(steelMat, 0.045, 0.045, 0.44, ax, roofTop + mastH * 0.7, az);
+    if (h > 50) {
+      const bx = sx * (w / 2 - 0.85);
+      const bz = -sz * (d / 2 - 0.85);
+      batch.cylinder(steelMat, 0.055, 0.075, 0.8, 6, bx, roofTop + 0.4, bz);
+      batch.add(new THREE.SphereGeometry(0.14, 8, 8), beaconMat, bx, roofTop + 0.86, bz);
+    }
+  }
+}
+
+/**
+ * Architectural detailing for every block: stepped plinth, corner pilasters,
+ * belt courses, window fins, facade equipment, eave, parapet and roof plant.
+ * `style: 'far'` cuts the pass down to a cornice + parapet to keep the distant
+ * skyline cheap.
+ */
+function addBuildingDetails(group, spec) {
+  const level = buildingDetailLevel(spec);
+  const {
+    w, d, h, seed = 1, bay = 2.55, floor = 3.25, plinth = true,
+  } = spec;
+  const side = sideOf(spec);
+  const hasShops = spec.hasShops === true;
+  const rng = createRng((seed + 5) * 7919 + 17);
+  const batch = createDetailBatch();
+  const roofTop = spec.cap === false ? h : h + 0.34;
+  const floors = Math.max(2, Math.round(h / floor));
+  const floorH = h / floors;
+
+  // ---- base: two-level plinth + skirting / setback ledge ----
+  if (plinth && level > 0) {
+    batch.rounded(capMat, w + 0.72, 0.2, d + 0.72, 0.055, 0, 0.1, 0);
+    batch.rounded(capMat, w + 0.64, 0.14, d + 0.64, 0.045, 0, 0.72, 0);
+  } else if (level > 0 && (spec.towerTier || spec.style !== 'far')) {
+    batch.rounded(trimMat, w + 0.36, 0.24, d + 0.36, 0.06, 0, 0.12, 0);
+  }
+
+  // ---- corner pilasters ----
+  if (level > 0) {
+    const pilBottom = plinth ? 0.74 : 0.28;
+    const pilTop = h - 0.35;
+    const pilH = pilTop - pilBottom;
+    if (pilH > 1) {
+      for (const px of [-1, 1]) {
+        for (const pz of [-1, 1]) {
+          batch.rounded(
+            trimMat, 0.34, pilH, 0.34, 0.055,
+            px * (w / 2 - 0.04), (pilBottom + pilTop) / 2, pz * (d / 2 - 0.04),
+          );
+        }
+      }
+    }
+  }
+
+  // ---- horizontal belt courses / far cornice ----
+  if (level === 0) {
+    const y = h - 0.55;
+    batch.box(trimMat, w + 0.24, 0.14, 0.14, 0, y, d / 2 + 0.07);
+    batch.box(trimMat, w + 0.24, 0.14, 0.14, 0, y, -d / 2 - 0.07);
+    batch.box(trimMat, 0.14, 0.14, d + 0.24, w / 2 + 0.07, y, 0);
+    batch.box(trimMat, 0.14, 0.14, d + 0.24, -w / 2 - 0.07, y, 0);
+  } else {
+    const step = level === 2 ? 2 : 4;
+    for (let k = step; k < floors; k += step) {
+      const y = floorH * k;
+      if (y > h - 1.2) continue;
+      batch.box(trimMat, w + 0.12, 0.11, 0.12, 0, y, d / 2 + 0.055);
+      batch.box(trimMat, w + 0.12, 0.11, 0.12, 0, y, -d / 2 - 0.055);
+      batch.box(trimMat, 0.12, 0.11, d + 0.12, w / 2 + 0.055, y, 0);
+      batch.box(trimMat, 0.12, 0.11, d + 0.12, -w / 2 - 0.055, y, 0);
+    }
+    // Glazed eave just under the roof cap.
+    batch.rounded(trimMat, w + 0.68, 0.2, d + 0.68, 0.05, 0, h - 0.12, 0);
+  }
+
+  // ---- vertical window mullions / facade joints ----
+  const finStart = hasShops ? 6.05 : 1.2;
+  const finTop = h - 1.05;
+  const finH = finTop - finStart;
+  if (level >= 1 && finH > 1.2) {
+    const stride = level === 2 ? 1 : 2;
+    const nz = Math.max(2, Math.round(d / bay));
+    const nx = Math.max(2, Math.round(w / bay));
+    for (let i = stride; i < nz; i += stride) {
+      const z = -d / 2 + (i * d) / nz;
+      batch.box(trimMat, 0.1, finH, 0.09, side * (w / 2 + 0.045), finStart + finH / 2, z);
+    }
+    for (let i = stride; i < nx; i += stride) {
+      const x = -w / 2 + (i * w) / nx;
+      batch.box(trimMat, 0.09, finH, 0.1, x, finStart + finH / 2, d / 2 + 0.045);
+    }
+  }
+
+  // ---- facade equipment above the shopfronts, below the lowest signs ----
+  if (level >= 1 && !spec.towerTier && h > 10) {
+    const equipY = 6.45;
+    const acScale = 0.92 + rng.range(-0.05, 0.08);
+    const acZ = rng.sign() * d * 0.3;
+    const acX = rng.sign() * w * 0.3;
+    addACUnit(batch, { face: 'side', side, w, d, u: acZ, y: equipY, scale: acScale });
+    addACUnit(batch, { face: 'front', side, w, d, u: acX, y: equipY, scale: acScale });
+    addLouver(batch, { face: 'side', side, w, d, u: -acZ * 0.9, y: equipY, scale: 0.92 });
+    if (level === 2) {
+      addLouver(batch, { face: 'front', side, w, d, u: -acX * 0.9, y: equipY, scale: 0.92 });
+    }
+
+    const pipeBottom = plinth ? 0.78 : 0.3;
+    const pipeTop = h - 0.65;
+    addDownpipe(batch, {
+      face: 'side', side, w, d, u: acZ > 0 ? d / 2 - 0.9 : -(d / 2 - 0.9),
+      yBottom: pipeBottom, yTop: pipeTop,
+    });
+    if (level === 2) {
+      addDownpipe(batch, {
+        face: 'side', side, w, d, u: acZ > 0 ? -(d / 2 - 0.9) : d / 2 - 0.9,
+        yBottom: pipeBottom, yTop: pipeTop,
+      });
+      addDownpipe(batch, {
+        face: 'front', side, w, d, u: acX > 0 ? -(w / 2 - 0.9) : w / 2 - 0.9,
+        yBottom: pipeBottom, yTop: pipeTop,
+      });
+    }
+  }
+
+  // ---- parapet + coping ----
+  const parapetH = level === 0 ? 0.3 : 0.55;
+  const parapetT = level === 0 ? 0.16 : 0.2;
+  const parapetY = roofTop + parapetH / 2;
+  batch.box(trimMat, w + 0.44, parapetH, parapetT, 0, parapetY, d / 2 + 0.02);
+  batch.box(trimMat, w + 0.44, parapetH, parapetT, 0, parapetY, -d / 2 - 0.02);
+  batch.box(trimMat, parapetT, parapetH, d + 0.44, w / 2 + 0.02, parapetY, 0);
+  batch.box(trimMat, parapetT, parapetH, d + 0.44, -w / 2 - 0.02, parapetY, 0);
+  if (level >= 1) {
+    const copY = roofTop + parapetH + 0.03;
+    batch.box(steelMat, w + 0.52, 0.06, 0.28, 0, copY, d / 2 + 0.02);
+    batch.box(steelMat, w + 0.52, 0.06, 0.28, 0, copY, -d / 2 - 0.02);
+    batch.box(steelMat, 0.28, 0.06, d + 0.52, w / 2 + 0.02, copY, 0);
+    batch.box(steelMat, 0.28, 0.06, d + 0.52, -w / 2 - 0.02, copY, 0);
+  }
+  if (level >= 2) {
+    for (const px of [-1, 1]) {
+      for (const pz of [-1, 1]) {
+        batch.rounded(
+          steelMat, 0.34, 0.72, 0.34, 0.04,
+          px * (w / 2 + 0.02), roofTop + 0.36, pz * (d / 2 + 0.02),
+        );
+      }
+    }
+  }
+
+  addRoofGear(batch, spec, level, rng);
+
+  batch.flush(group, 'building-detail');
+}
+
+/**
+ * Service access for the hand-built street buildings: a full-height ladder with
+ * landings is fitted into the first corner that the signage leaves clear.
+ * Only primary buildings call this, after their signs exist.
+ */
+function addPrimaryAccess(group, spec) {
+  const { w, d, h } = spec;
+  if (h < 14) return;
+  const side = sideOf(spec);
+  const yBottom = 6.2;
+  const yTop = h - 0.9;
+  if (yTop - yBottom < 3) return;
+
+  const signs = [];
+  group.traverse((obj) => {
+    if (!obj.isGroup) return;
+    const face = obj.children.find((child) => child.name === 'sign-face');
+    if (!face || !face.geometry?.parameters) return;
+    const params = face.geometry.parameters;
+    signs.push({
+      x: obj.position.x,
+      y: obj.position.y,
+      z: obj.position.z,
+      rotY: obj.rotation.y,
+      halfW: (params.width ?? 0) / 2,
+      halfH: (params.height ?? 0) / 2,
+    });
+  });
+
+  const platformHalf = 0.62;
+  const overlapsSign = (isSide, u) => signs.some((s) => {
+    const isSideSign = Math.abs(s.rotY) > 0.5;
+    if (isSideSign !== isSide) return false;
+    if (s.y + s.halfH < yBottom || s.y - s.halfH > yTop) return false;
+    const c = isSide ? s.z : s.x;
+    const half = s.halfW;
+    return u + platformHalf > c - half - 0.15 && u - platformHalf < c + half + 0.15;
+  });
+
+  const sideCandidate = d / 2 - 0.62;
+  const frontCandidate = w / 2 - 0.62;
+  let face = null;
+  let u = 0;
+  for (const isSide of [true, false]) {
+    const candidates = isSide
+      ? [sideCandidate, -sideCandidate]
+      : [frontCandidate, -frontCandidate];
+    for (const candidate of candidates) {
+      if (!overlapsSign(isSide, candidate)) {
+        face = isSide ? 'side' : 'front';
+        u = candidate;
+        break;
+      }
+    }
+    if (face) break;
+  }
+  if (!face) return;
+
+  const batch = createDetailBatch();
+  const rng = createRng((spec.seed + 31) * 277 + 5);
+  const outwardX = side * (w / 2 + 0.09);
+  const outwardZ = d / 2 + 0.09;
+  const ladderHalf = 0.27;
+
+  if (face === 'side') {
+    const x = outwardX;
+    // rails
+    batch.box(steelMat, 0.06, yTop - yBottom, 0.06, x, (yBottom + yTop) / 2, u - ladderHalf);
+    batch.box(steelMat, 0.06, yTop - yBottom, 0.06, x, (yBottom + yTop) / 2, u + ladderHalf);
+    for (let y = yBottom + 0.32; y < yTop - 0.1; y += 0.58) {
+      batch.box(steelMat, 0.045, 0.045, ladderHalf * 2 + 0.06, x, y, u);
+    }
+    for (let y = yBottom + 2.4; y < yTop - 1.2; y += 5.8) {
+      batch.box(darkMetal, 0.28, 0.06, 0.08, side * (w / 2 + 0.05), y, u - ladderHalf - 0.02);
+      batch.box(darkMetal, 0.28, 0.06, 0.08, side * (w / 2 + 0.05), y, u + ladderHalf + 0.02);
+    }
+    // two service landings projecting over the pavement
+    const landingYs = [yBottom + 0.02, yTop - 2.2];
+    for (const ly of landingYs) {
+      if (ly < yBottom || ly > yTop - 0.4) continue;
+      batch.rounded(steelMat, 1.0, 0.1, 1.3, 0.035, side * (w / 2 + 0.5), ly, u);
+      batch.box(steelMat, 0.05, 0.85, 0.05, side * (w / 2 + 0.95), ly + 0.47, u - 0.58);
+      batch.box(steelMat, 0.05, 0.85, 0.05, side * (w / 2 + 0.95), ly + 0.47, u + 0.58);
+      batch.box(steelMat, 0.05, 0.85, 0.05, side * (w / 2 + 0.06), ly + 0.47, u - 0.58);
+      batch.box(steelMat, 0.05, 0.85, 0.05, side * (w / 2 + 0.06), ly + 0.47, u + 0.58);
+      batch.box(steelMat, 0.05, 0.05, 1.2, side * (w / 2 + 0.95), ly + 0.9, u);
+      batch.box(steelMat, 0.95, 0.05, 0.05, side * (w / 2 + 0.5), ly + 0.9, u - 0.58);
+      batch.box(steelMat, 0.95, 0.05, 0.05, side * (w / 2 + 0.5), ly + 0.9, u + 0.58);
+    }
+  } else {
+    const z = outwardZ;
+    batch.box(steelMat, 0.06, yTop - yBottom, 0.06, u - ladderHalf, (yBottom + yTop) / 2, z);
+    batch.box(steelMat, 0.06, yTop - yBottom, 0.06, u + ladderHalf, (yBottom + yTop) / 2, z);
+    for (let y = yBottom + 0.32; y < yTop - 0.1; y += 0.58) {
+      batch.box(steelMat, ladderHalf * 2 + 0.06, 0.045, 0.045, u, y, z);
+    }
+    for (let y = yBottom + 2.4; y < yTop - 1.2; y += 5.8) {
+      batch.box(darkMetal, 0.08, 0.06, 0.28, u - ladderHalf - 0.02, y, d / 2 + 0.05);
+      batch.box(darkMetal, 0.08, 0.06, 0.28, u + ladderHalf + 0.02, y, d / 2 + 0.05);
+    }
+    const landingYs = [yBottom + 0.02, yTop - 2.2];
+    for (const ly of landingYs) {
+      if (ly < yBottom || ly > yTop - 0.4) continue;
+      batch.rounded(steelMat, 1.3, 0.1, 1.0, 0.035, u, ly, d / 2 + 0.5);
+      batch.box(steelMat, 0.05, 0.85, 0.05, u - 0.58, ly + 0.47, d / 2 + 0.95);
+      batch.box(steelMat, 0.05, 0.85, 0.05, u + 0.58, ly + 0.47, d / 2 + 0.95);
+      batch.box(steelMat, 0.05, 0.85, 0.05, u - 0.58, ly + 0.47, d / 2 + 0.06);
+      batch.box(steelMat, 0.05, 0.85, 0.05, u + 0.58, ly + 0.47, d / 2 + 0.06);
+      batch.box(steelMat, 1.2, 0.05, 0.05, u, ly + 0.9, d / 2 + 0.95);
+      batch.box(steelMat, 0.05, 0.05, 0.95, u - 0.58, ly + 0.9, d / 2 + 0.5);
+      batch.box(steelMat, 0.05, 0.05, 0.95, u + 0.58, ly + 0.9, d / 2 + 0.5);
+    }
+  }
+  batch.flush(group, 'building-access');
 }
 
 /**
@@ -333,6 +919,8 @@ export function createBuilding(parent, spec) {
     addEdgeNeon(group, { ...spec, neon, accent }, spec.trimColors);
   }
 
+  addBuildingDetails(group, { ...spec, neon, accent });
+
   return group;
 }
 
@@ -349,6 +937,16 @@ function addShopfronts(group, spec, baseSeed) {
   const shopW = shopH * 2;
   const gap = 0.55;
   const centerOffset = (shopW + gap) / 2;
+  const batch = createDetailBatch();
+  const uWin0 = 40 / 1024;
+  const uWin1 = 1 - 40 / 1024;
+  const vWin0 = 1 - (104 + 344) / 512;
+  const vWin1 = 1 - 104 / 512;
+  const uDoor0 = 0.61;
+  const uDoor1 = 0.61 + 116 / 1024;
+  const uHandle = 0.61 + (116 * 0.78) / 1024;
+  const vDoor1 = 1 - (104 + 34) / 512;
+  const vHandle = 1 - (104 + 344 * 0.54 + 12) / 512;
 
   for (let i = 0; i < 2; i++) {
     const sign = i === 0 ? -1 : 1;
@@ -378,6 +976,66 @@ function addShopfronts(group, spec, baseSeed) {
     lip.name = 'shop-awning-light';
     group.add(lip);
 
+    // ---- dark backing, frames, sill, kick plate, awning ribs and hardware ----
+    const zAt = (u) => z + (isLeft ? -1 : 1) * (u - 0.5) * shopW;
+    const yAt = (v) => 0.18 + v * shopH;
+    const frameX = sideX + outward * 0.045;
+
+    batch.rounded(backingMat, 0.14, shopH + 0.22, shopW + 0.16, 0.04, sideX - outward * 0.08, 0.18 + shopH / 2, z);
+    // outer frame + header rail
+    batch.box(frameMat, 0.1, shopH + 0.06, 0.07, frameX, 0.18 + shopH / 2, zAt(-0.01));
+    batch.box(frameMat, 0.1, shopH + 0.06, 0.07, frameX, 0.18 + shopH / 2, zAt(1.01));
+    batch.box(trimMat, 0.13, 0.1, shopW + 0.18, sideX + outward * 0.05, 0.18 + shopH + 0.04, z);
+
+    // window frame, top rail and sill
+    const winH = (vWin1 - vWin0) * shopH;
+    const winW = (uWin1 - uWin0) * shopW;
+    for (const u of [uWin0, uWin1]) {
+      batch.box(frameMat, 0.1, winH, 0.065, sideX + outward * 0.055, yAt((vWin0 + vWin1) / 2), zAt(u));
+    }
+    batch.box(frameMat, 0.1, 0.075, winW, sideX + outward * 0.055, yAt(vWin1), z);
+    batch.box(trimMat, 0.16, 0.1, winW + 0.26, sideX + outward * 0.065, yAt(vWin0), z);
+
+    // kick plate and a low, shallow threshold step
+    batch.box(capMat, 0.08, 0.1, shopW + 0.1, sideX + outward * 0.035, 0.23, z);
+    batch.rounded(trimMat, 0.5, 0.08, shopW + 0.24, 0.03, sideX + outward * 0.27, 0.16, z);
+
+    // door frame, threshold and pull handle
+    const doorZ0 = zAt(uDoor0);
+    const doorZ1 = zAt(uDoor1);
+    const doorBottom = yAt(vWin0);
+    const doorTop = yAt(vDoor1);
+    const doorZ = (doorZ0 + doorZ1) / 2;
+    const doorW = Math.abs(doorZ1 - doorZ0);
+    for (const dz of [doorZ0, doorZ1]) {
+      batch.box(frameMat, 0.11, doorTop - doorBottom, 0.075, sideX + outward * 0.055, (doorBottom + doorTop) / 2, dz);
+    }
+    batch.box(frameMat, 0.11, 0.08, doorW, sideX + outward * 0.055, doorTop, doorZ);
+    batch.box(trimMat, 0.12, 0.06, doorW + 0.12, sideX + outward * 0.07, doorBottom, doorZ);
+    const handleY = yAt(vHandle);
+    const handleZ = zAt(uHandle);
+    batch.rounded(steelMat, 0.075, 0.34, 0.05, 0.02, sideX + outward * 0.075, handleY, handleZ);
+    batch.box(steelMat, 0.06, 0.04, 0.05, sideX + outward * 0.045, handleY - 0.12, handleZ);
+    batch.box(steelMat, 0.06, 0.04, 0.05, sideX + outward * 0.045, handleY + 0.12, handleZ);
+
+    // awning lightbox housing and underside ribs
+    batch.box(darkMetal, 0.14, 0.22, shopW * 0.92, sideX + outward * 0.83, awningY - 0.11, z);
+    batch.box(steelMat, 0.05, 0.05, shopW + 0.12, sideX + outward * 0.42, awningY + 0.07, z);
+    for (const f of [-0.38, -0.19, 0, 0.19, 0.38]) {
+      batch.box(darkMetal, 0.9, 0.05, 0.06, sideX + outward * 0.42, awningY - 0.095, z + f * shopW);
+    }
+    // diagonal awning brackets near both ends
+    for (const f of [-0.42, 0.42]) {
+      const bz = z + f * shopW;
+      batch.beam(
+        darkMetal,
+        [sideX + outward * 0.03, awningY - 0.78, bz],
+        [sideX + outward * 0.85, awningY - 0.08, bz],
+        0.055, 0.055,
+      );
+      batch.box(steelMat, 0.12, 0.2, 0.15, sideX + outward * 0.04, awningY - 0.8, bz);
+    }
+
     // a small light pool spilling onto the pavement
     if (i === 0) {
       const glow = mesh(
@@ -403,6 +1061,11 @@ function addShopfronts(group, spec, baseSeed) {
       group.add(glow);
     }
   }
+
+  // central pier between the two shopfronts
+  batch.box(trimMat, 0.22, shopH + 0.28, 0.34, sideX - outward * 0.015, 0.16 + shopH / 2, 0);
+  batch.box(steelMat, 0.06, shopH + 0.2, 0.08, sideX + outward * 0.1, 0.16 + shopH / 2, 0);
+  batch.flush(group, 'shop-detail');
 }
 
 /* ------------------------------------------------------------------ *
@@ -443,11 +1106,11 @@ function dressPrimary(group, b) {
 
   switch (b.id) {
     case 'L0': {
-      add(signSpec('target', seed + 21, 10, sx, 27.2, 2.0, sideRot, { frame: true, frameColor: NEON.cyan }));
+      add(signSpec('target', seed + 21, 9.0, sx, 27.2, 2.4, sideRot, { frame: true, frameColor: NEON.cyan }));
       add(signSpec('vertical', seed + 22, 13, sx, 14.2, -5.7, sideRot));
-      add(signSpec('glyphTile', seed + 23, 5.2, sx, 34.6, 4.4, sideRot));
+      add(signSpec('glyphTile', seed + 23, 5.2, sx, 35.1, 4.4, sideRot));
       add(signSpec('wide', seed + 24, 3.6, -8, 33.2, fz + 0.25, 0, { intensity: 1.65 }));
-      add(signSpec('glyph', seed + 25, 8, sx, 31.5, -3.8, sideRot, { intensity: 2.0, additive: true }));
+      add(signSpec('glyph', seed + 25, 7.4, sx, 31.5, -6.25, sideRot, { intensity: 2.0, additive: true }));
       break;
     }
     case 'L1': {
@@ -480,9 +1143,9 @@ function dressPrimary(group, b) {
       break;
     }
     case 'L5': {
-      add(signSpec('target', seed + 20, 10.5, sx, 39, 0, sideRot));
+      add(signSpec('target', seed + 20, 10.5, sx, 39, -7.0, sideRot));
       add(signSpec('vertical', seed + 22, 16, sx, 21, 0, sideRot));
-      add(signSpec('glyphVertical', seed + 24, 13, sx, 44, 4.2, sideRot, { additive: true }));
+      add(signSpec('glyphVertical', seed + 24, 13, sx, 44, 6.3, sideRot, { additive: true }));
       add(signSpec('wide', seed + 26, 4.2, -2, 51.5, fz + 0.1, 0));
       break;
     }
@@ -508,17 +1171,17 @@ function dressPrimary(group, b) {
     }
     case 'R2': {
       add(signSpec('verticalNeon', seed + 20, 25, sx, 46, -0.5, sideRot, { additive: true, intensity: 2.15 }));
-      add(signSpec('target', seed + 22, 13, sx, 17.5, 0.5, sideRot, { frame: true, frameColor: NEON.pink }));
+      add(signSpec('target', seed + 22, 13, sx, 21, 0.5, sideRot, { frame: true, frameColor: NEON.pink }));
       add(signSpec('glyphTile', seed + 24, 8.5, sx, 65.8, 0.8, sideRot));
-      add(signSpec('glyph', seed + 26, 10, 5.5, 61, fz + 0.3, 0, { additive: true }));
+      add(signSpec('glyph', seed + 26, 10, 5.5, 63.2, fz + 0.3, 0, { additive: true }));
       add(signSpec('vertical', seed + 28, 19, 8.5, 48, fz + 0.15, 0));
       break;
     }
     case 'R3': {
       add(signSpec('wide', seed + 20, 5.8, sx, 39.5, 0, sideRot, { frame: true, frameColor: NEON.cyan }));
-      add(signSpec('vertical', seed + 22, 20, sx, 19, -0.4, sideRot));
+      add(signSpec('vertical', seed + 22, 17, sx, 19, -6.6, sideRot));
       add(signSpec('target', seed + 24, 9.5, sx, 49.2, 0.4, sideRot));
-      add(signSpec('glyphVertical', seed + 26, 14, sx, 21, 7.2, sideRot, { additive: true }));
+      add(signSpec('glyphVertical', seed + 26, 13, sx, 21, 6.5, sideRot, { additive: true }));
       add(signSpec('wide', seed + 28, 4.6, 0, 51, fz + 0.12, 0));
       break;
     }
@@ -555,8 +1218,9 @@ function dressPrimary(group, b) {
 
 /** Build one of the hand-composed street buildings into `parent`. */
 export function buildPrimaryInto(parent, spec) {
-  const group = createBuilding(parent, { ...spec, uvOffset: (spec.seed % 7) * 0.11 });
+  const group = createBuilding(parent, { ...spec, hasShops: true, uvOffset: (spec.seed % 7) * 0.11 });
   dressPrimary(group, spec);
+  addPrimaryAccess(group, spec);
   return group;
 }
 
@@ -585,7 +1249,7 @@ export function createShopfrontAsset(seed = 31) {
   const spec = {
     id: 'SHOP', x: -1, z: 0, w: 6, d: 20, h: 7.6,
     facade: seed % FACADE_VARIANTS, neon: NEON.cyan, accent: NEON.pink,
-    roof: 'flat', seed, trim: false, plinth: false,
+    roof: 'flat', seed, trim: false, plinth: false, hasShops: true,
   };
   const row = createBuilding(root, { ...spec, uvOffset: (seed % 7) * 0.11 });
   addShopfronts(row, spec, seed * 10 + 1);
@@ -597,13 +1261,119 @@ export function createShopfrontAsset(seed = 31) {
  *  Main tower – stacked tiers with the landmark signage
  * ------------------------------------------------------------------ */
 
+/** Glazed entrance portal for the tower base, set above the plinth. */
+function addTowerPortal(batch, { face, side, w, d, center, width, height, canopyY, neonMat }) {
+  const bottom = 0.74;
+  const depth = 0.95;
+  const bays = face === 'front' ? 3 : 2;
+
+  if (face === 'front') {
+    const z = d / 2;
+    batch.rounded(backingMat, width + 0.5, height + 0.35, 0.14, 0.04, center, bottom + height / 2, z + 0.05);
+    for (let i = 0; i <= bays; i++) {
+      const x = center - width / 2 + (width * i) / bays;
+      batch.box(steelMat, 0.14, height, 0.18, x, bottom + height / 2, z + 0.14);
+    }
+    for (let i = 0; i < bays; i++) {
+      const x = center - width / 2 + (width * (i + 0.5)) / bays;
+      batch.box(darkGlassMat, width / bays - 0.3, height - 0.35, 0.08, x, bottom + (height - 0.35) / 2 + 0.06, z + 0.12);
+      batch.box(steelMat, 0.055, 0.55, 0.06, x + (width / bays) * 0.28, bottom + 1.75, z + 0.17);
+    }
+    batch.box(steelMat, width + 0.5, 0.2, 0.26, center, bottom + height, z + 0.14);
+    batch.rounded(trimMat, width + 1.1, 0.18, depth, 0.05, center, canopyY, z + depth / 2 - 0.02);
+    batch.box(neonMat, width + 0.5, 0.055, 0.09, center, canopyY - 0.11, z + depth - 0.08);
+    for (const sx of [-1, 1]) {
+      batch.beam(
+        steelMat,
+        [center + sx * (width / 2 + 0.35), canopyY + 0.95, z + 0.02],
+        [center + sx * (width / 2 + 0.35), canopyY + 0.1, z + depth * 0.82],
+        0.045, 0.045,
+      );
+      batch.box(neonMat, 0.08, height * 0.6, 0.08, center + sx * (width / 2 + 0.5), bottom + height * 0.52, z + 0.08);
+    }
+    batch.rounded(capMat, width + 1.2, 0.58, 0.85, 0.04, center, 0.45, z + 0.4);
+  } else {
+    const x = side * w / 2;
+    batch.rounded(backingMat, 0.14, height + 0.35, width + 0.5, 0.04, x + side * 0.05, bottom + height / 2, center);
+    for (let i = 0; i <= bays; i++) {
+      const z = center - width / 2 + (width * i) / bays;
+      batch.box(steelMat, 0.18, height, 0.14, x + side * 0.14, bottom + height / 2, z);
+    }
+    for (let i = 0; i < bays; i++) {
+      const z = center - width / 2 + (width * (i + 0.5)) / bays;
+      batch.box(darkGlassMat, 0.08, height - 0.35, width / bays - 0.3, x + side * 0.12, bottom + (height - 0.35) / 2 + 0.06, z);
+      batch.box(steelMat, 0.06, 0.55, 0.055, x + side * 0.17, bottom + 1.75, z + (width / bays) * 0.28);
+    }
+    batch.box(steelMat, 0.26, 0.2, width + 0.5, x + side * 0.14, bottom + height, center);
+    batch.rounded(trimMat, depth, 0.18, width + 1.1, 0.05, x + side * (depth / 2 - 0.02), canopyY, center);
+    batch.box(neonMat, 0.09, 0.055, width + 0.5, x + side * (depth - 0.08), canopyY - 0.11, center);
+    for (const sz of [-1, 1]) {
+      batch.beam(
+        steelMat,
+        [x + side * 0.02, canopyY + 0.95, center + sz * (width / 2 + 0.35)],
+        [x + side * depth * 0.82, canopyY + 0.1, center + sz * (width / 2 + 0.35)],
+        0.045, 0.045,
+      );
+      batch.box(neonMat, 0.08, height * 0.6, 0.08, x + side * 0.08, bottom + height * 0.52, center + sz * (width / 2 + 0.5));
+    }
+    batch.rounded(capMat, 0.85, 0.58, width + 1.2, 0.04, x + side * 0.4, 0.45, center);
+  }
+}
+
+function addTowerLobby(base) {
+  const batch = createDetailBatch();
+  addTowerPortal(batch, {
+    face: 'front', side: 1, w: 34, d: 26, center: 0, width: 9.2, height: 5.15, canopyY: 6.15,
+    neonMat: getNeon(NEON.cyan, 2.2),
+  });
+  addTowerPortal(batch, {
+    face: 'side', side: -1, w: 34, d: 26, center: 0, width: 6.2, height: 4.45, canopyY: 5.55,
+    neonMat: getNeon(NEON.violet, 2.0),
+  });
+  batch.flush(base, 'tower-lobby');
+}
+
+function addTowerCrown(top) {
+  const roofTop = 22.34;
+  const batch = createDetailBatch();
+  // Rooftop service walkway wrapping the mast plant room.
+  batch.rounded(steelMat, 5.6, 0.12, 6.0, 0.045, 0, roofTop + 0.06, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      batch.box(steelMat, 0.06, 0.9, 0.06, sx * 2.7, roofTop + 0.57, sz * 2.9);
+    }
+  }
+  batch.box(steelMat, 5.46, 0.05, 0.05, 0, roofTop + 1.0, 2.9);
+  batch.box(steelMat, 5.46, 0.05, 0.05, 0, roofTop + 1.0, -2.9);
+  batch.box(steelMat, 0.05, 0.05, 5.86, 2.7, roofTop + 1.0, 0);
+  batch.box(steelMat, 0.05, 0.05, 5.86, -2.7, roofTop + 1.0, 0);
+
+  // Two slender supplementary antennas + roof-corner nav lights.
+  const yellow = getNeon(NEON.amber, 2.0);
+  for (const sx of [-1, 1]) {
+    const ax = sx * 3.6;
+    const az = sx * 4.6;
+    batch.box(steelMat, 0.075, 3.0, 0.075, ax, roofTop + 1.5, az);
+    batch.box(steelMat, 0.75, 0.045, 0.045, ax, roofTop + 2.5, az);
+    batch.box(steelMat, 0.045, 0.045, 0.55, ax, roofTop + 2.2, az);
+    batch.box(darkMetal, 0.16, 0.12, 0.16, ax, roofTop + 0.08, az);
+    const bx = sx * 5.5;
+    const bz = -sx * 6.0;
+    batch.cylinder(steelMat, 0.05, 0.07, 0.7, 6, bx, roofTop + 0.35, bz);
+    batch.add(new THREE.SphereGeometry(0.13, 8, 8), beaconMat, bx, roofTop + 0.78, bz);
+  }
+  // A thin amber service-lamp bar under the walkway edge.
+  batch.box(yellow, 4.6, 0.05, 0.06, 0, roofTop + 0.02, 2.94);
+  batch.flush(top, 'tower-crown');
+}
+
 export function buildMainTower(parent) {
   const cx = 18;
   const cz = -139;
   const tiers = [
-    { key: 'base', x: cx, z: cz, w: 34, d: 26, h: 52, baseY: 0, facade: 5, neon: NEON.cyan, accent: NEON.pink, roof: 'flat', seed: 101, plinth: true, trim: false },
-    { key: 'mid', x: cx, z: cz - 1, w: 24, d: 20, h: 34, baseY: 52.34, facade: 0, neon: NEON.cyan, accent: NEON.pink, roof: 'flat', seed: 102, plinth: false, trim: false },
-    { key: 'top', x: cx, z: cz - 2, w: 13, d: 14, h: 22, baseY: 86.68, facade: 2, neon: NEON.cyan, accent: NEON.pink, roof: 'antenna', seed: 103, plinth: false, trim: false, mastHeight: 13, roofNeon: false, glowBeacon: true },
+    { key: 'base', x: cx, z: cz, w: 34, d: 26, h: 52, baseY: 0, facade: 5, neon: NEON.cyan, accent: NEON.pink, roof: 'flat', seed: 101, plinth: true, trim: false, towerTier: true },
+    { key: 'mid', x: cx, z: cz - 1, w: 24, d: 20, h: 34, baseY: 52.34, facade: 0, neon: NEON.cyan, accent: NEON.pink, roof: 'flat', seed: 102, plinth: false, trim: false, towerTier: true },
+    { key: 'top', x: cx, z: cz - 2, w: 13, d: 14, h: 22, baseY: 86.68, facade: 2, neon: NEON.cyan, accent: NEON.pink, roof: 'antenna', seed: 103, plinth: false, trim: false, mastHeight: 13, roofNeon: false, glowBeacon: true, towerTier: true },
   ];
   const groups = {};
   for (const tier of tiers) {
@@ -626,7 +1396,7 @@ export function buildMainTower(parent) {
   addBillboard(base, signSpec('verticalNeon', 311, 22, -17.14, 35, -1.5, Math.PI / 2, { additive: true, intensity: 2.2 }));
   addBillboard(base, signSpec('target', 312, 12, -17.14, 14.5, 5.4, Math.PI / 2, { frame: true }));
   addBillboard(base, signSpec('glyphTile', 314, 7.0, -17.14, 17.8, -7.6, Math.PI / 2));
-  addBillboard(base, signSpec('wide', 313, 4.6, -17.14, 47.8, -5.2, Math.PI / 2));
+  addBillboard(base, signSpec('wide', 313, 4.6, -17.14, 49.0, -5.2, Math.PI / 2));
 
   // mid tier
   addBillboard(mid, signSpec('vertical', 321, 19, -5.4, 19, 10.26, 0, { frame: true, frameColor: NEON.cyan }));
@@ -681,6 +1451,10 @@ export function buildMainTower(parent) {
     top.add(boxAt(0.18, 21, 0.16, cyan, x, 12, z));
   }
   top.add(boxAt(11.8, 0.18, 0.15, pink, 0, 21.2, 7.28));
+
+  // glazed entrances above the plinth + rooftop service walkway
+  addTowerLobby(base);
+  addTowerCrown(top);
 
   // height beacons & halo glow
   const halo = createGlowSprite(0x2bd4ff, 52, 0.08);
@@ -1018,11 +1792,12 @@ function buildRoad(parent, fog) {
 
 function addMarkings(parent) {
   const geos = [];
-  const push = (w, d, x, z) => {
+  const nearGeos = [];
+  const push = (w, d, x, z, target = geos) => {
     const g = new THREE.PlaneGeometry(w, d);
     g.rotateX(-Math.PI / 2);
     g.translate(x, 0.014, z);
-    geos.push(g);
+    target.push(g);
   };
   // lane dashes
   for (const x of [-8.75, 8.75, 0]) {
@@ -1034,25 +1809,42 @@ function addMarkings(parent) {
   for (const x of [-16.9, 16.9]) {
     push(0.14, 190, x, -52);
   }
-  // crossing at the foreground junction
+  // main crossing at the foreground junction (z 3.45 .. 8.85)
   for (let x = -15; x <= 15; x += 2.1) {
-    push(1.05, 4.4, x, 4.2);
+    push(1.05, 5.4, x, 6.15);
   }
-  const merged = mergeGeometries(geos, false);
-  const mat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0.44, 0.54, 0.7),
-    transparent: true,
-    opacity: 0.16,
-    depthWrite: false,
-    toneMapped: false,
-    fog: true,
-  });
-  const markingMesh = new THREE.Mesh(merged, mat);
-  markingMesh.renderOrder = 2;
-  parent.add(markingMesh);
+  // near-lane crossing (z 19.6 .. 24.4), lined up with the railing gaps. This
+  // one sits right in front of the default camera, so it uses a noticeably
+  // dimmer worn-paint material than the main junction rather than competing
+  // with the foreground composition.
+  for (let x = -15; x <= 15; x += 2.1) {
+    push(1.05, 4.8, x, 22, nearGeos);
+  }
+  // stop bars just outside both crossings
+  push(16.3, 0.32, -8.45, 9.35);
+  push(16.3, 0.32, 8.45, 2.95);
+  push(16.3, 0.32, -8.45, 25.0, nearGeos);
+  push(16.3, 0.32, 8.45, 19.0, nearGeos);
+  const makeMarking = (list, opacity, color) => {
+    const merged = mergeGeometries(list, false);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(...color),
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      toneMapped: false,
+      fog: true,
+    });
+    const markingMesh = new THREE.Mesh(merged, mat);
+    markingMesh.renderOrder = 2;
+    parent.add(markingMesh);
+  };
+  makeMarking(geos, 0.16, [0.44, 0.54, 0.7]);
+  makeMarking(nearGeos, 0.085, [0.36, 0.44, 0.58]);
 
-  // drain covers / manhole discs
+  // drain covers / manhole discs with cast rims and bolts
   const coverMat = pbr(0x111a28, { roughness: 0.3, metalness: 0.8 });
+  const coverBatch = createDetailBatch();
   for (const [x, z, r] of [
     [6.2, 14.6, 0.48],
     [-4.2, -22, 0.52],
@@ -1062,28 +1854,79 @@ function addMarkings(parent) {
     const cover = mesh(new THREE.CylinderGeometry(r, r, 0.025, 24), coverMat, x, 0.016, z);
     cover.rotation.y = 0;
     parent.add(cover);
+    coverBatch.add(new THREE.TorusGeometry(r + 0.055, 0.028, 6, 24), steelMat, x, 0.03, z, Math.PI / 2, 0, 0);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      coverBatch.cylinder(
+        steelMat, 0.022, 0.022, 0.03, 6,
+        x + sx * (r + 0.12), 0.031, z + sz * (r + 0.12),
+      );
+    }
   }
+  coverBatch.flush(parent, 'manhole-detail');
 }
 
 function buildGround(parent) {
-  // pavement planes
-  const left = new THREE.PlaneGeometry(16.9, 242);
-  scaleUV(left, 16.9 / 4.2, 242 / 4.2);
-  const leftMesh = mesh(left, pavementMat, -26.05, 0.16, -82);
+  // Sidewalk slabs. Both sides run from the kerb line (|x| = 17.6) out to
+  // |x| = 35.3 so the corner shops and buildings at |x| ~ 35 sit on paving.
+  const pavementW = 17.7;
+  const left = new THREE.PlaneGeometry(pavementW, 242);
+  scaleUV(left, pavementW / 4.2, 242 / 4.2);
+  const leftMesh = mesh(left, pavementMat, -26.45, 0.16, -82);
   leftMesh.rotation.x = -Math.PI / 2;
+  leftMesh.name = 'pavement-left';
   parent.add(leftMesh);
 
-  const right = new THREE.PlaneGeometry(8.4, 242);
-  scaleUV(right, 8.4 / 4.2, 242 / 4.2);
-  const rightMesh = mesh(right, pavementMat, 21.8, 0.16, -82);
+  const right = new THREE.PlaneGeometry(pavementW, 242);
+  scaleUV(right, pavementW / 4.2, 242 / 4.2);
+  const rightMesh = mesh(right, pavementMat, 26.45, 0.16, -82);
   rightMesh.rotation.x = -Math.PI / 2;
+  rightMesh.name = 'pavement-right';
   parent.add(rightMesh);
 
-  // kerbs
-  parent.add(boxAt(0.34, 0.27, 242, concreteMat, -17.62, 0.12, -82));
-  parent.add(boxAt(0.34, 0.27, 242, concreteMat, 17.62, 0.12, -82));
+  // Chamfered kerbs keep their original centre lines and height.
+  const kerbGeo = new RoundedBoxGeometry(0.34, 0.27, 242, 1, 0.035);
+  const leftKerb = mesh(kerbGeo, concreteMat, -17.62, 0.12, -82);
+  leftKerb.name = 'kerb-left';
+  parent.add(leftKerb);
+  const rightKerb = mesh(kerbGeo, concreteMat, 17.62, 0.12, -82);
+  rightKerb.name = 'kerb-right';
+  parent.add(rightKerb);
 
-  // manhole grates used by the steam system
+  const batch = createDetailBatch();
+
+  // Kerb joints / expansion cuts on the top face.
+  for (const x of [-17.62, 17.62]) {
+    for (let z = 30; z > -200; z -= 3.2) {
+      batch.box(grilleMat, 0.36, 0.012, 0.05, x, 0.259, z);
+    }
+  }
+
+  // Sidewalk drain grates near the kerb, plus slotted tops.
+  for (const xSign of [-1, 1]) {
+    const x = xSign * 18.0;
+    for (let z = 28; z > -160; z -= 18) {
+      batch.box(darkMetal, 0.32, 0.03, 0.78, x, 0.175, z);
+      for (let k = 0; k < 5; k++) {
+        batch.box(grilleMat, 0.26, 0.012, 0.065, x, 0.194, z - 0.28 + k * 0.14);
+      }
+    }
+  }
+
+  // Tactile paving at the two crossing mouths, aligned with the railing gaps.
+  for (const xSign of [-1, 1]) {
+    const x = xSign * 18.55;
+    for (const [zc, len] of [[6.15, 5.4], [22, 4.8]]) {
+      batch.box(backingMat, 0.72, 0.012, len, x, 0.166, zc);
+      const bars = Math.floor(len / 0.55);
+      for (let i = 0; i < bars; i++) {
+        const z = zc - len / 2 + (len / (bars + 1)) * (i + 1);
+        batch.box(tactileMat, 0.5, 0.022, 0.09, x, 0.18, z);
+      }
+    }
+  }
+
+  // Manhole grates used by the steam system, with a raised frame + bolts.
+  const slatMat = pbr(0x02050b, { roughness: 0.9 });
   for (const [x, z] of [
     [20.8, -7.6],
     [9.6, -19.5],
@@ -1091,9 +1934,15 @@ function buildGround(parent) {
   ]) {
     parent.add(boxAt(1.5, 0.05, 1.1, darkMetal, x, 0.19, z));
     for (let i = 0; i < 4; i++) {
-      parent.add(boxAt(1.2, 0.012, 0.09, pbr(0x02050b, { roughness: 0.9 }), x, 0.218, z - 0.35 + i * 0.23));
+      parent.add(boxAt(1.2, 0.012, 0.09, slatMat, x, 0.218, z - 0.35 + i * 0.23));
+    }
+    batch.rounded(steelMat, 1.64, 0.06, 1.24, 0.04, x, 0.18, z);
+    for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      batch.cylinder(steelMat, 0.04, 0.04, 0.035, 6, x + sx * 0.68, 0.222, z + sz * 0.5);
     }
   }
+
+  batch.flush(parent, 'pavement-detail');
 }
 
 /* ------------------------------------------------------------------ *
@@ -1109,12 +1958,16 @@ function buildRailings(parent) {
     g.translate(x, y, z);
     geos.push(g);
   };
+  // Gaps line up with both zebra crossings: 19.6 .. 24.4 (near lane) and
+  // 3.4 .. 8.9 (main junction). Both pavements use identical gap coordinates.
   const segments = [
-    { x: -17.82, a: 29, b: 11 },
-    { x: -17.82, a: 4.0, b: -35 },
+    { x: -17.82, a: 29, b: 24.4 },
+    { x: -17.82, a: 19.6, b: 8.9 },
+    { x: -17.82, a: 3.4, b: -35 },
     { x: -17.82, a: -42, b: -112 },
-    { x: 17.82, a: 29, b: 12 },
-    { x: 17.82, a: 4.8, b: -36 },
+    { x: 17.82, a: 29, b: 24.4 },
+    { x: 17.82, a: 19.6, b: 8.9 },
+    { x: 17.82, a: 3.4, b: -36 },
     { x: 17.82, a: -43, b: -116 },
   ];
   for (const seg of segments) {
@@ -1125,10 +1978,13 @@ function buildRailings(parent) {
     // two horizontal rails
     push(0.065, 0.085, len, seg.x, baseY + H, zc);
     push(0.045, 0.055, len, seg.x, baseY + H * 0.56, zc);
-    // posts
-    for (let z = from; z >= to; z -= 2.65) {
+    // posts, including both segment ends at the crossings
+    const count = Math.max(1, Math.round(len / 2.65));
+    for (let i = 0; i <= count; i++) {
+      const z = from - (len * i) / count;
       push(0.09, H + 0.1, 0.09, seg.x, baseY + (H + 0.1) / 2, z);
       push(0.14, 0.07, 0.14, seg.x, baseY + H + 0.07, z);
+      push(0.18, 0.05, 0.18, seg.x, baseY + 0.025, z);
     }
   }
   const merged = mergeGeometries(geos, false);
@@ -1157,6 +2013,44 @@ export function buildStreetLamp(parent, x, z, side, color = 0xd9edff, addPool = 
   // little secondary light on top
   const strip = boxAt(0.22, 0.08, 0.22, getNeon(NEON.cyan, 2.2), 0, poleH + 0.02, 0);
   g.add(strip);
+
+  const batch = createDetailBatch();
+
+  // Base flange, sole plate, bolts and collar ring.
+  batch.rounded(steelMat, 0.78, 0.08, 0.78, 0.04, 0, 0.04, 0);
+  batch.cylinder(steelMat, 0.39, 0.39, 0.07, 12, 0, 0.085, 0);
+  batch.cylinder(steelMat, 0.27, 0.27, 0.08, 10, 0, 0.53, 0);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    batch.cylinder(steelMat, 0.045, 0.045, 0.07, 6, sx * 0.28, 0.105, sz * 0.28);
+  }
+
+  // Segmented pole rings and decorative collars.
+  for (const [y, r] of [[1.35, 0.19], [3.15, 0.175], [5.0, 0.16], [6.85, 0.145]]) {
+    batch.cylinder(steelMat, r, r + 0.012, 0.14, 10, 0, y, 0);
+    batch.cylinder(trimMat, r - 0.035, r - 0.035, 0.03, 10, 0, y + 0.09, 0);
+  }
+  batch.cylinder(steelMat, 0.17, 0.17, 0.18, 10, 0, poleH - 0.36, 0);
+
+  // Pole-mounted control box with louvre slots and a short conduit.
+  batch.rounded(steelMat, 0.26, 0.42, 0.2, 0.03, 0, 1.25, 0.2);
+  batch.box(grilleMat, 0.17, 0.035, 0.02, 0, 1.38, 0.3);
+  batch.box(grilleMat, 0.17, 0.035, 0.02, 0, 1.28, 0.3);
+  batch.box(grilleMat, 0.17, 0.035, 0.02, 0, 1.18, 0.3);
+  batch.box(grilleMat, 0.045, 0.78, 0.045, 0, 0.72, 0.18);
+
+  // Diagonal arm brace.
+  batch.beam(steelMat, [0, 6.95, 0], [side * 1.55, 7.86, 0], 0.07, 0.07);
+  batch.beam(steelMat, [side * 0.15, 7.72, 0], [side * 0.75, 7.9, 0], 0.05, 0.05);
+
+  // Head end caps, cooling fins and the translucent lens cover.
+  batch.box(steelMat, 0.08, 0.18, 0.48, headX - side * 0.8, poleH - 0.52, 0);
+  batch.box(steelMat, 0.08, 0.18, 0.48, headX + side * 0.8, poleH - 0.52, 0);
+  for (let i = 0; i < 6; i++) {
+    batch.box(grilleMat, 1.42, 0.07, 0.028, headX, poleH - 0.455, -0.15 + i * 0.06);
+  }
+  batch.rounded(lensMat, 1.5, 0.1, 0.38, 0.035, headX, poleH - 0.6, 0);
+
+  batch.flush(g, 'lamp-details');
 
   const glow = createGlowSprite(color, 7.5, 0.55);
   glow.position.set(headX, poleH - 0.55, 0);
@@ -1194,14 +2088,60 @@ export function buildVending(parent, x, z, rotY, seed, tint) {
   g.position.set(x, 0.16, z);
   g.rotation.y = rotY;
 
-  const body = boxAt(1.22, 2.12, 0.86, pbr(0x0b1728, { roughness: 0.32, metalness: 0.65 }), 0, 1.06, 0);
+  const body = mesh(new RoundedBoxGeometry(1.22, 2.12, 0.86, 1, 0.07), vendingBodyMat, 0, 1.06, 0);
+  body.name = 'vending-body';
   g.add(body);
-  g.add(boxAt(1.3, 0.1, 0.94, darkMetal, 0, 2.14, 0));
+  g.add(mesh(new RoundedBoxGeometry(1.3, 0.1, 0.94, 1, 0.035), darkMetal, 0, 2.14, 0));
   const info = createVendingTexture(seed);
   const mat = new THREE.MeshBasicMaterial({ map: info, color: new THREE.Color(0.92, 0.92, 0.92), toneMapped: false });
   g.add(mesh(new THREE.PlaneGeometry(1.08, 1.92), mat, 0, 1.06, 0.435));
   g.add(boxAt(1.12, 0.055, 0.05, getNeon(tint, 3.0), 0, 2.12, 0.46));
   g.add(boxAt(0.05, 1.8, 0.05, getNeon(tint, 2.2), -0.58, 1.06, 0.44));
+
+  const batch = createDetailBatch();
+
+  // Skid base, corner guards, front frame and lightbox housing.
+  batch.rounded(darkMetal, 1.3, 0.16, 0.94, 0.035, 0, 0.08, 0);
+  batch.rounded(capMat, 1.24, 0.06, 0.88, 0.02, 0, 0.02, 0);
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      batch.box(steelMat, 0.07, 2.0, 0.07, sx * 0.6, 1.1, sz * 0.415);
+      batch.box(steelMat, 0.16, 0.07, 0.16, sx * 0.55, 2.08, sz * 0.37);
+    }
+  }
+  for (const sx of [-1, 1]) {
+    batch.box(frameMat, 0.06, 1.94, 0.055, sx * 0.56, 1.06, 0.447);
+  }
+  batch.box(frameMat, 1.16, 0.065, 0.06, 0, 2.05, 0.447);
+  batch.box(frameMat, 1.16, 0.065, 0.06, 0, 0.075, 0.447);
+  batch.rounded(darkMetal, 1.2, 0.14, 0.1, 0.03, 0, 2.12, 0.42);
+
+  // Side ventilation grilles.
+  for (const sx of [-1, 1]) {
+    batch.box(frameMat, 0.035, 0.66, 0.4, sx * 0.622, 0.86, -0.1);
+    for (let i = 0; i < 5; i++) {
+      batch.box(grilleMat, 0.05, 0.065, 0.31, sx * 0.645, 0.63 + i * 0.115, -0.1);
+    }
+  }
+
+  // Coin / card reader on the control strip (the glass and header stay clear).
+  batch.rounded(steelMat, 0.32, 0.19, 0.045, 0.02, -0.26, 0.3, 0.47);
+  batch.box(grilleMat, 0.14, 0.028, 0.02, -0.31, 0.34, 0.497);
+  batch.box(grilleMat, 0.06, 0.055, 0.02, -0.17, 0.32, 0.497);
+  batch.box(getNeon(tint, 2.2), 0.035, 0.028, 0.02, -0.1, 0.36, 0.497);
+
+  // Dispensing tray below the artwork.
+  batch.rounded(backingMat, 0.58, 0.1, 0.17, 0.02, 0.18, 0.055, 0.48);
+  batch.box(steelMat, 0.62, 0.035, 0.055, 0.18, 0.115, 0.56);
+  batch.box(steelMat, 0.05, 0.1, 0.06, -0.13, 0.07, 0.5);
+  batch.box(steelMat, 0.05, 0.1, 0.06, 0.49, 0.07, 0.5);
+
+  // Rear junction box and feed conduit.
+  batch.rounded(steelMat, 0.34, 0.48, 0.16, 0.025, 0.32, 1.5, -0.45);
+  batch.box(grilleMat, 0.04, 1.72, 0.04, 0.32, 0.78, -0.44);
+  batch.box(grilleMat, 0.05, 0.08, 0.05, 0.32, 0.15, -0.44);
+
+  batch.flush(g, 'vending-details');
 
   const glow = createGlowSprite(tint, 3.6, 0.35);
   glow.position.set(0, 1.2, 0.7);
@@ -1260,13 +2200,64 @@ export function buildStreetSign(parent) {
   const mat = new THREE.MeshBasicMaterial({ map: info, toneMapped: false, transparent: true, side: THREE.DoubleSide, fog: true, color: new THREE.Color(0.92, 0.92, 0.92) });
   const sign = mesh(new THREE.PlaneGeometry(8.4, 2.46), mat, -12.8, 8.2, -20.5);
   sign.rotation.y = 0.04;
+  sign.name = 'street-sign-face';
   parent.add(sign);
 
-  // gantry
-  parent.add(mesh(new THREE.CylinderGeometry(0.12, 0.16, 9.3, 8), darkMetal, -17.25, 4.65, -20.65));
-  const arm = boxAt(9.4, 0.14, 0.18, darkMetal, -12.75, 9.62, -20.65);
+  // The mast now lands on the left kerb pavement (pavement top = 0.16) instead
+  // of the traffic lane. The sign panel itself keeps its original transform.
+  const postX = -18.4;
+  const postZ = -20.65;
+  parent.add(mesh(new THREE.CylinderGeometry(0.12, 0.16, 9.56, 8), darkMetal, postX, 4.94, postZ));
+
+  const batch = createDetailBatch();
+
+  // Two-tier footing: concrete/steel sole plate, flange, anchor bolts, collar.
+  batch.rounded(capMat, 0.96, 0.16, 0.96, 0.045, postX, 0.24, postZ);
+  batch.rounded(steelMat, 0.64, 0.1, 0.64, 0.03, postX, 0.37, postZ);
+  batch.cylinder(steelMat, 0.19, 0.22, 0.15, 10, postX, 0.5, postZ);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    batch.cylinder(steelMat, 0.042, 0.042, 0.075, 6, postX + sx * 0.24, 0.405, postZ + sz * 0.24);
+  }
+
+  // Mast collars and a small access hatch.
+  for (const y of [2.2, 4.4, 6.6, 8.7]) {
+    batch.cylinder(steelMat, 0.19, 0.2, 0.14, 10, postX, y, postZ);
+  }
+  batch.rounded(steelMat, 0.24, 0.36, 0.1, 0.02, postX, 1.32, postZ + 0.16);
+  batch.box(grilleMat, 0.14, 0.035, 0.02, postX, 1.42, postZ + 0.22);
+  batch.box(grilleMat, 0.14, 0.035, 0.02, postX, 1.3, postZ + 0.22);
+
+  // Extended cantilever arm + end cap, with two diagonal braces back to the mast.
+  const armX = -13.3;
+  const arm = boxAt(10.5, 0.14, 0.2, darkMetal, armX, 9.62, postZ);
   parent.add(arm);
-  parent.add(boxAt(0.12, 1.3, 0.16, darkMetal, -17.25, 9.0, -20.65));
+  batch.box(steelMat, 0.16, 0.24, 0.3, armX - 5.25, 9.62, postZ);
+  batch.box(steelMat, 0.16, 0.24, 0.3, armX + 5.25, 9.62, postZ);
+  batch.beam(steelMat, [postX, 7.2, postZ], [-14.35, 9.53, postZ], 0.11, 0.11);
+  batch.beam(steelMat, [postX, 8.75, postZ], [-16.35, 9.55, postZ], 0.085, 0.085);
+
+  // Back chords, hangers and clamps holding the original sign panel. The
+  // chords sit behind the rotated panel's farthest edge so they never poke
+  // through the artwork.
+  batch.box(darkMetal, 8.55, 0.16, 0.14, -12.8, 9.35, -20.76);
+  batch.box(darkMetal, 8.55, 0.16, 0.14, -12.8, 6.95, -20.76);
+  batch.box(darkMetal, 1.7, 0.12, 0.14, -17.55, 6.95, -20.76);
+  for (const x of [-16.3, -12.8, -9.3]) {
+    batch.box(steelMat, 0.08, 0.3, 0.08, x, 9.5, -20.7);
+    batch.box(steelMat, 0.44, 0.22, 0.28, x, 9.62, postZ);
+  }
+  batch.box(steelMat, 0.08, 2.2, 0.08, -17.05, 7.85, -20.7);
+
+  // Three small shielded spots hanging above the panel.
+  const spotMat = getNeon(0xdff6ff, 2.2);
+  for (const x of [-16.3, -12.8, -9.3]) {
+    batch.box(steelMat, 0.08, 0.12, 0.1, x, 9.56, -20.5);
+    batch.rounded(darkMetal, 0.3, 0.1, 0.22, 0.03, x, 9.52, -20.42);
+    batch.box(spotMat, 0.22, 0.028, 0.14, x, 9.465, -20.42);
+  }
+
+  batch.flush(parent, 'street-sign-gantry');
+
   // thin cyan underline
   parent.add(boxAt(8.45, 0.08, 0.1, getNeon(NEON.cyan, 2.0), -12.8, 6.93, -20.42));
 }
