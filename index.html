@@ -4,14 +4,15 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#050914" />
-  <meta name="description" content="霓虹雨夜 NEON RAIN —— 一座用 Three.js 实时生成的赛博朋克雨夜城市。拖拽旋转、滚轮缩放，从任意角度探索。" />
-  <title>霓虹雨夜 NEON RAIN · 赛博城市</title>
+  <meta name="description" content="霓虹雨夜 NEON RAIN —— 一座用 Three.js 实时生成的赛博朋克雨夜城市，完整封存在室内工作桌面上的玻璃观赏缸中。拖拽旋转、滚轮缩放，可从桌面或缸内探索。" />
+  <title>霓虹雨夜 NEON RAIN · 玻璃缸里的赛博雨夜</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050b18'/%3E%3Cpath d='M32 8 56 32 32 56 8 32Z' fill='none' stroke='%236cecff' stroke-width='3'/%3E%3Cpath d='M18 36c5-11 11-16 19-16 4 0 7 2 9 5-3 8-8 14-16 14-4 0-8-1-11-4l-3 6' fill='none' stroke='%23f2fbff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body class="is-loading">
   <main id="app">
     <div id="stage" aria-label="可拖拽旋转的赛博朋克城市三维场景"></div>
+    <div class="scene-veil" id="scene-veil" aria-hidden="true"></div>
 
     <div class="screen-shade" aria-hidden="true"></div>
     <i class="corner corner-tl" aria-hidden="true"></i>
@@ -39,7 +40,7 @@
         <a class="icon-btn" href="./admin.html" aria-label="打开物件管理台" title="物件管理台 · 逐件检查场景里的物品">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.4 20 8v8l-8 4.6L4 16V8l8-4.6Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4 8l8 4.6L20 8M12 12.6v9" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M16.4 3.2h4.4v4.4M20.8 3.2l-3 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </a>
-        <button id="btn-reset" class="icon-btn" type="button" aria-label="重置视角" title="重置视角">
+        <button id="btn-reset" class="icon-btn" type="button" aria-label="回到缸景视角" title="回到缸景视角">
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 4.5V9H9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
         <button id="btn-fullscreen" class="icon-btn" type="button" aria-label="切换全屏" title="切换全屏">
@@ -74,9 +75,10 @@
         <span><b>拖拽</b> 旋转视角</span><i></i><span><b>滚轮</b> 缩放</span><i></i><span><b>右键</b> 平移</span>
       </div>
 
-      <div class="presets" role="group" aria-label="预设视角与时段">
+      <div class="presets" role="group" aria-label="观看模式与时段">
         <span class="presets-label">VIEW</span>
-        <button class="preset-btn is-active" type="button" data-view="street">街景</button>
+        <button class="preset-btn is-active" type="button" data-view="desk">缸景</button>
+        <button class="preset-btn" type="button" data-view="street">街景</button>
         <button class="preset-btn" type="button" data-view="skyline">天际线</button>
         <button class="preset-btn" type="button" data-view="aerial">俯瞰</button>
         <span class="presets-divider" aria-hidden="true"></span>
@@ -93,7 +95,7 @@
 
     <div class="view-tag" id="view-tag" aria-hidden="true">
       <span class="view-tag-line"></span>
-      <span id="view-tag-text">CAM_01 · STREET LEVEL</span>
+      <span id="view-tag-text">CAM_00 · DESK TERRARIUM</span>
     </div>
 
     <div id="loading" role="status" aria-live="polite">
@@ -104,15 +106,16 @@
         <div class="loader-bar"><i></i></div>
         <div class="loader-meta"><span id="loader-step">INITIALIZING CITY GRID</span><span id="loader-pct">00</span></div>
       </div>
-      <div class="loader-foot">拖拽旋转 · 滚轮缩放 · 从任意角度探索</div>
+      <div class="loader-foot">拖拽旋转 · 滚轮缩放 · 从桌面玻璃缸到缸内街景</div>
     </div>
 
     <dialog id="about" class="about-panel">
       <button id="btn-close-about" class="about-close" type="button" aria-label="关闭">×</button>
       <div class="about-kicker">ABOUT THIS SCENE</div>
       <h2>霓虹雨夜 <span>NEON RAIN</span></h2>
-      <p>一座完全由代码实时生成的赛博朋克都会：可在夜晚、黄昏与白天之间切换；湿漉漉的镜面街道、层叠的霓虹招牌、悬浮的全息鲸鱼、穿城而过的磁浮列车，以及从楼宇间升降的飞行器。</p>
+      <p>一座完全由代码实时生成的赛博朋克都会，完整封存在室内工作桌面上的玻璃观赏缸里：可在夜晚、黄昏与白天之间切换；湿漉漉的镜面街道、层叠的霓虹招牌、悬浮的全息鲸鱼、穿城而过的磁浮列车，以及从楼宇间升降的飞行器都保留在原位。缸景之外是工作室的木桌、台灯、键盘、显示器与雨夜窗景。</p>
       <div class="about-grid">
+        <div><span>场景</span><b>玻璃观赏缸 / 室内工作桌面</b></div>
         <div><span>光照</span><b>PMREM IBL / 4096 软阴影 / GTAO</b></div>
         <div><span>后期</span><b>HDR Bloom / ACES / SMAA / 颗粒</b></div>
         <div><span>反射</span><b>实时平面镜像 + PBR 环境反射</b></div>
@@ -122,10 +125,11 @@
         <div><kbd>左键拖拽</kbd><span>旋转视角</span></div>
         <div><kbd>滚轮</kbd><span>推近 / 拉远</span></div>
         <div><kbd>右键拖拽</kbd><span>平移视点</span></div>
-        <div><kbd>R</kbd><span>重置视角</span></div>
+        <div><kbd>缸景</kbd><span>回到桌面观赏缸</span></div>
+        <div><kbd>R</kbd><span>回到缸景</span></div>
         <div><kbd>T</kbd><span>切换时段</span></div>
       </div>
-      <p class="about-note">雨夜路滑，镜头请慢一点。想逐件检查场景里的物件，可前往 <a class="about-lab-link" href="./admin.html">物件管理台 ↗</a></p>
+      <p class="about-note">缸景为默认视角，街景 / 天际线 / 俯瞰会进入缸内；原来的城市镜头和时段设置均保留。想逐件检查场景里的物件，可前往 <a class="about-lab-link" href="./admin.html">物件管理台 ↗</a></p>
     </dialog>
 
     <div id="webgl-error" class="webgl-error" hidden>

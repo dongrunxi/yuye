@@ -10,6 +10,7 @@ const RAIN_VERTEX = /* glsl */ `
   uniform float uHeight;
   uniform float uScale;
   uniform float uOpacity;
+  uniform float uDepthMax;
   uniform vec2 uWind;
   attribute float aSpeed;
   attribute float aSize;
@@ -28,7 +29,7 @@ const RAIN_VERTEX = /* glsl */ `
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     gl_Position = projectionMatrix * mv;
 
-    float depth = clamp(-mv.z, 0.35, 160.0);
+    float depth = clamp(-mv.z, 0.35, uDepthMax);
     float ps = clamp(aSize * uScale / depth, 2.0, 64.0);
     gl_PointSize = ps;
 
@@ -62,7 +63,7 @@ const RAIN_FRAGMENT = /* glsl */ `
   }
 `;
 
-function createRain(camera, renderer, layer) {
+function createRain(camera, renderer, layer, containment = null) {
   const group = new THREE.Group();
   group.name = 'rain';
   const uniformsBase = {
@@ -70,6 +71,21 @@ function createRain(camera, renderer, layer) {
     uScale: { value: 900 },
     uOpacity: { value: 1 },
     uWind: { value: new THREE.Vector2(-1.6, 2.2) },
+  };
+  // The original street cameras are close enough that the old 160-unit depth
+  // clamp works. From the desk the same rain is a kilometre away in shader
+  // units, so the containment mode raises that clamp and rescales the drops.
+  let contained = false;
+  const containmentCfg = containment
+    ? {
+        anchor: containment.anchor?.clone?.() || new THREE.Vector3(0, 0, -108),
+        scale: containment.scale ?? 2.2,
+        depthMax: containment.depthMax ?? 5000,
+        sizeGain: containment.sizeGain ?? 1.6,
+      }
+    : null;
+  group.userData.setContained = (value) => {
+    contained = Boolean(value) && Boolean(containmentCfg);
   };
 
   const makeLayer = (count, areaX, areaZ, height, sizeMin, sizeMax, opacity, seed) => {
@@ -96,6 +112,7 @@ function createRain(camera, renderer, layer) {
         uWind: { value: new THREE.Vector2(-areaX * 0.05, areaZ * 0.03) },
         uHeight: { value: height },
         uSlant: { value: 0.32 },
+        uDepthMax: { value: 160 },
       },
       vertexShader: RAIN_VERTEX,
       fragmentShader: RAIN_FRAGMENT,
@@ -127,9 +144,37 @@ function createRain(camera, renderer, layer) {
 
     renderer.getDrawingBufferSize(scaleVec);
     const scale = scaleVec.y / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)));
+
+    if (contained) {
+      // Keep every rain layer inside the glass tank. The three layers are
+      // uniformly enlarged around one anchor instead of following the room
+      // camera. Their local wind slant is preserved.
+      const cfg = containmentCfg;
+      const sizeScale = scale * cfg.sizeGain;
+      near.material.uniforms.uScale.value = sizeScale;
+      mid.material.uniforms.uScale.value = sizeScale;
+      far.material.uniforms.uScale.value = sizeScale;
+      near.material.uniforms.uDepthMax.value = cfg.depthMax;
+      mid.material.uniforms.uDepthMax.value = cfg.depthMax;
+      far.material.uniforms.uDepthMax.value = cfg.depthMax;
+      near.scale.setScalar(cfg.scale);
+      mid.scale.setScalar(cfg.scale);
+      far.scale.setScalar(cfg.scale);
+      near.position.set(cfg.anchor.x, 0, cfg.anchor.z);
+      mid.position.set(cfg.anchor.x, 0, cfg.anchor.z);
+      far.position.set(cfg.anchor.x, 0, cfg.anchor.z);
+      return;
+    }
+
     near.material.uniforms.uScale.value = scale;
     mid.material.uniforms.uScale.value = scale;
     far.material.uniforms.uScale.value = scale;
+    near.material.uniforms.uDepthMax.value = 160;
+    mid.material.uniforms.uDepthMax.value = 160;
+    far.material.uniforms.uDepthMax.value = 160;
+    near.scale.setScalar(1);
+    mid.scale.setScalar(1);
+    far.scale.setScalar(1);
 
     const baseComfort = Math.max(0, camera.position.y - 4);
     near.position.set(camera.position.x, baseComfort, camera.position.z);
@@ -311,13 +356,13 @@ function createGroundHaze() {
  *  Entry point
  * ------------------------------------------------------------------ */
 
-export function buildWeather(scene, camera, renderer) {
+export function buildWeather(scene, camera, renderer, options = {}) {
   const root = new THREE.Group();
   root.name = 'weather';
   scene.add(root);
 
   // rain lives on layer 1 so it is skipped by the planar reflection pass
-  const rain = createRain(camera, renderer, 1);
+  const rain = createRain(camera, renderer, 1, options.rainContainment || null);
   root.add(rain);
 
   const steam = createSteam();
@@ -334,5 +379,13 @@ export function buildWeather(scene, camera, renderer) {
     steam.material.uniforms.uScale.value = scale;
   });
 
-  return { group: root, rain, steam, haze };
+  return {
+    group: root,
+    rain,
+    steam,
+    haze,
+    setViewMode(presentation) {
+      rain.userData.setContained?.(presentation === 'desk');
+    },
+  };
 }

@@ -17,6 +17,7 @@ import { mergeStaticMeshes } from './merge.js';
 import { createTimeOfDaySystem } from './lighting.js';
 import { setupSceneShadows } from './shadows.js';
 import { createGtaoPass } from './post.js';
+import { buildTerrarium } from './terrarium.js';
 
 const STAGE = document.getElementById('stage');
 const LOADING = document.getElementById('loading');
@@ -30,6 +31,7 @@ const BTN_TIME = document.getElementById('btn-time');
 const TIME_LABEL = document.getElementById('time-label');
 const PERIOD_LABEL = document.getElementById('period-label');
 const CLOCK_LABEL = document.getElementById('clock-label');
+const SCENE_VEIL = document.getElementById('scene-veil');
 
 const VIEWS = {
   street: {
@@ -58,11 +60,41 @@ const MOBILE_STREET = {
   tag: 'CAM_01 · STREET LEVEL',
 };
 
+// The display tank is viewed from just outside/above the desk. The city is
+// untouched inside; only the observation camera and the new studio room are
+// around it. FOV 42 gives a product-shot lens on desktop; portrait keeps the
+// same orbit distance and widens to FOV 50 so the glass tank fits the frame.
+const DESK_VIEW = {
+  position: new THREE.Vector3(580, 530, 1340),
+  target: new THREE.Vector3(0, 95, -60),
+  tag: 'CAM_00 · DESK TERRARIUM',
+};
+const MOBILE_DESK_FACTOR = 1.0;
+
+// Presentation-specific camera and interaction limits. The three original
+// street cameras keep their exact old envelopes.
+const CITY_CONTROLS = { minDistance: 6.5, maxDistance: 185, minPolar: 0.16, maxPolar: Math.PI * 0.57 };
+const DESK_CONTROLS = { minDistance: 480, maxDistance: 1600, minPolar: 0.14, maxPolar: Math.PI * 0.49 };
+const CITY_TARGET = { x: [-18, 18], y: [1, 50], z: [-115, 42] };
+const DESK_TARGET = { x: [-250, 250], y: [0, 150], z: [-80, 160] };
+const DESK_AO = { radius: 7.0, thickness: 3.5 };
+const DESK_FOG_SCALE = 0.06;
+
 function isPortraitAspect(aspect) {
   return aspect < 0.8;
 }
 
 function viewForAspect(name, aspect) {
+  if (name === 'desk') {
+    if (!isPortraitAspect(aspect)) return DESK_VIEW;
+    return {
+      position: DESK_VIEW.target
+        .clone()
+        .add(DESK_VIEW.position.clone().sub(DESK_VIEW.target).multiplyScalar(MOBILE_DESK_FACTOR)),
+      target: DESK_VIEW.target.clone(),
+      tag: DESK_VIEW.tag,
+    };
+  }
   const base = VIEWS[name];
   if (!base) return base;
   if (!isPortraitAspect(aspect)) return base;
@@ -76,7 +108,8 @@ function viewForAspect(name, aspect) {
   };
 }
 
-function fovForAspect(aspect) {
+function fovForAspect(aspect, isDesk = false) {
+  if (isDesk) return isPortraitAspect(aspect) ? 50 : 42;
   return isPortraitAspect(aspect) ? 67 : 59;
 }
 
@@ -201,10 +234,15 @@ async function init() {
   scene.fog = new THREE.FogExp2(0x07122a, 0.0043);
 
   const aspect = width / height;
-  const initialView = viewForAspect('street', aspect);
-  const camera = new THREE.PerspectiveCamera(fovForAspect(aspect), aspect, 0.12, 1000);
+  // The page opens on the glass display case; the original three street
+  // cameras remain one click away. presentation switches at the midpoint of a
+  // short veil while the desk/tank and the city sky trade places.
+  let presentation = 'desk';
+  const initialView = viewForAspect('desk', aspect);
+  const camera = new THREE.PerspectiveCamera(fovForAspect(aspect, true), aspect, 5, 12000);
   camera.position.copy(initialView.position);
   camera.layers.enable(1); // neon, people, rain, light pools – visible to the main camera
+  camera.layers.enable(2); // the indoor studio shell and its workbench props
   camera.lookAt(initialView.target);
 
   const controls = new OrbitControls(camera, canvas);
@@ -215,10 +253,10 @@ async function init() {
   controls.zoomSpeed = 0.82;
   controls.panSpeed = 0.65;
   controls.screenSpacePanning = true;
-  controls.minDistance = 6.5;
-  controls.maxDistance = 185;
-  controls.minPolarAngle = 0.16;
-  controls.maxPolarAngle = Math.PI * 0.57;
+  controls.minDistance = DESK_CONTROLS.minDistance;
+  controls.maxDistance = DESK_CONTROLS.maxDistance;
+  controls.minPolarAngle = DESK_CONTROLS.minPolar;
+  controls.maxPolarAngle = DESK_CONTROLS.maxPolar;
   controls.update();
 
   // Post-processing: HDR scene -> GTAO -> bloom -> cinematic grade -> ACES output -> SMAA
@@ -266,7 +304,23 @@ async function init() {
 
   setLoader('LETTING IT RAIN', 84);
   await nextFrame();
-  const weather = buildWeather(scene, camera, renderer);
+  const weather = buildWeather(scene, camera, renderer, {
+    // From the desk camera all rain is kept inside the glass. The original
+    // street cameras keep the exact old camera-following rain system.
+    rainContainment: {
+      // Anchor at the tank centre so the strong near/mid layers sit in front
+      // of the city instead of only behind it. 2x keeps every layer, wind
+      // included, inside the 472 x 608 x 185 interior.
+      anchor: new THREE.Vector3(0, 0, 0),
+      scale: 2.0,
+      depthMax: 5000,
+      sizeGain: 1.8,
+    },
+  });
+
+  setLoader('SEALING THE TERRARIUM', 91);
+  await nextFrame();
+  const terrarium = buildTerrarium({ scene, sky });
 
   setLoader('FINALIZING EXPOSURE', 95);
   await nextFrame();
@@ -284,6 +338,38 @@ async function init() {
     city,
   });
 
+  // The wet-road shader owns its own fog uniforms. In the room view the city
+  // is much farther away, so those uniforms need the same view-scaled density
+  // as the scene fog; when the street cameras return we restore the exact old
+  // values so their look (including day/dusk) stays bit-for-bit familiar.
+  const wetRoad = city.group.getObjectByName('WetRoad');
+  const wetRoadUniforms = wetRoad?.material?.uniforms || null;
+  const roadFogBase = wetRoadUniforms
+    ? {
+        color: wetRoadUniforms.uFogColor.value.clone(),
+        density: wetRoadUniforms.uFogDensity.value,
+      }
+    : null;
+
+  const applySceneForMode = (mode) => {
+    const isDesk = presentation === 'desk';
+    const fogScale = isDesk ? DESK_FOG_SCALE : 1;
+    // The desk diorama is a studio-lit miniature, not the street-level night
+    // the exposure preset was tuned for. Lift only the night desk presentation
+    // slightly; the original in-tank exposure remains untouched.
+    renderer.toneMappingExposure = mode.exposure * (isDesk && mode.id === 'night' ? 1.14 : 1);
+    if (scene.fog) scene.fog.density = mode.fogDensity * fogScale;
+    if (wetRoadUniforms) {
+      if (isDesk) {
+        wetRoadUniforms.uFogColor.value.setHex(mode.fogColor);
+        wetRoadUniforms.uFogDensity.value = mode.fogDensity * fogScale;
+      } else {
+        wetRoadUniforms.uFogColor.value.copy(roadFogBase.color);
+        wetRoadUniforms.uFogDensity.value = roadFogBase.density;
+      }
+    }
+  };
+
   // ---- time of day (night is the default look; day/dusk are additive) ----
   const timeOfDay = createTimeOfDaySystem({
     renderer,
@@ -292,7 +378,37 @@ async function init() {
     lights: city.lights,
     bloomPass,
     initial: 'night',
+    onModeChange: (modeKey, mode) => {
+      terrarium.setTimeMode(modeKey);
+      applySceneForMode(mode);
+    },
   });
+
+  function applyPresentation(name) {
+    presentation = name === 'desk' ? 'desk' : 'city';
+    const isDesk = presentation === 'desk';
+    const mode = timeOfDay.getSnapshot().config;
+    terrarium.setPresentation(presentation);
+    sky.mesh.visible = !isDesk;
+    weather.setViewMode?.(presentation);
+    applySceneForMode(mode);
+    const limits = isDesk ? DESK_CONTROLS : CITY_CONTROLS;
+    controls.minDistance = limits.minDistance;
+    controls.maxDistance = limits.maxDistance;
+    controls.minPolarAngle = limits.minPolar;
+    controls.maxPolarAngle = limits.maxPolar;
+    gtaoPass.updateGtaoMaterial(
+      isDesk
+        ? { radius: DESK_AO.radius, thickness: DESK_AO.thickness }
+        : { radius: 0.35, thickness: 1.0 },
+    );
+    camera.near = isDesk ? 5 : 0.12;
+    camera.far = isDesk ? 12000 : 1000;
+    camera.updateProjectionMatrix();
+  }
+
+  applyPresentation('desk');
+  controls.update();
 
   const refreshTimeUi = () => {
     const { mode, config, next } = timeOfDay.getSnapshot();
@@ -319,7 +435,7 @@ async function init() {
     const w = STAGE.clientWidth || window.innerWidth;
     const h = STAGE.clientHeight || window.innerHeight;
     camera.aspect = w / h;
-    camera.fov = fovForAspect(camera.aspect);
+    camera.fov = fovForAspect(camera.aspect, presentation === 'desk');
     camera.updateProjectionMatrix();
     renderer.setPixelRatio(currentPixelRatio);
     renderer.setSize(w, h, false);
@@ -342,6 +458,7 @@ async function init() {
   // ---- interface ----
   let activeTween = null;
   let hintHidden = false;
+  let transitioning = false;
 
   // Keep the lens out of the buildings: if the orbit path cuts through a
   // block, the camera smoothly rises above its roof instead of clipping inside.
@@ -376,9 +493,65 @@ async function init() {
     }
   };
 
-  const flyTo = (name, duration = 1.9) => {
-    const view = viewForAspect(name, (STAGE.clientWidth || window.innerWidth) / (STAGE.clientHeight || window.innerHeight));
+  const currentAspect = () =>
+    (STAGE.clientWidth || window.innerWidth) / (STAGE.clientHeight || window.innerHeight);
+
+  const jumpTo = (name) => {
+    const view = viewForAspect(name, currentAspect());
     if (!view) return;
+    activeTween = null;
+    camera.position.copy(view.position);
+    controls.target.copy(view.target);
+    applyPresentation(name === 'desk' ? 'desk' : 'city');
+    camera.fov = fovForAspect(currentAspect(), name === 'desk');
+    camera.updateProjectionMatrix();
+    camera.lookAt(controls.target);
+    setActivePreset(name);
+    if (VIEW_TAG_TEXT) VIEW_TAG_TEXT.textContent = view.tag;
+    hideHint();
+    controls.enabled = true;
+    controls.update();
+  };
+
+  const veilTo = (name) => {
+    // Cross-presentation cuts go through a short dark veil: the city sky and
+    // the studio shell swap while the frame is black, so the camera never flies
+    // through a room wall or a 6 m sky sphere.
+    if (!SCENE_VEIL) {
+      jumpTo(name);
+      return;
+    }
+    transitioning = true;
+    activeTween = null;
+    controls.enabled = false;
+    STAGE.classList.remove('is-dragging');
+    hideHint();
+    SCENE_VEIL.classList.add('is-active');
+    window.setTimeout(() => {
+      jumpTo(name);
+      controls.enabled = false;
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          SCENE_VEIL.classList.remove('is-active');
+          window.setTimeout(() => {
+            transitioning = false;
+            controls.enabled = true;
+            controls.update();
+          }, 380);
+        });
+      });
+    }, 260);
+  };
+
+  const flyTo = (name, duration = 1.9) => {
+    if (transitioning) return;
+    const view = viewForAspect(name, currentAspect());
+    if (!view) return;
+    const targetPresentation = name === 'desk' ? 'desk' : 'city';
+    if (targetPresentation !== presentation) {
+      veilTo(name);
+      return;
+    }
     activeTween = {
       elapsed: 0,
       duration,
@@ -393,11 +566,12 @@ async function init() {
     hideHint();
   };
 
+  setActivePreset('desk');
   for (const btn of PRESET_BUTTONS) {
     btn.addEventListener('click', () => flyTo(btn.dataset.view));
   }
 
-  document.getElementById('btn-reset')?.addEventListener('click', () => flyTo('street', 1.7));
+  document.getElementById('btn-reset')?.addEventListener('click', () => flyTo('desk', 1.7));
 
   const updateFullscreenIcon = () => {
     const btn = document.getElementById('btn-fullscreen');
@@ -434,19 +608,21 @@ async function init() {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (ABOUT?.open) return;
     const key = event.key.toLowerCase();
-    if (key === 'r') flyTo('street', 1.7);
+    if (transitioning) return;
+    if (key === 'r') flyTo('desk', 1.7);
     if (key === 'h') hideHint();
     if (key === 't') advanceTime();
   });
 
   const markFreeView = () => {
-    if (activeTween) return;
+    if (activeTween || transitioning) return;
     setActivePreset('');
     if (VIEW_TAG_TEXT) VIEW_TAG_TEXT.textContent = 'FREE CAMERA · ORBIT';
     hideHint();
   };
 
   canvas.addEventListener('pointerdown', () => {
+    if (transitioning) return;
     if (activeTween) {
       activeTween = null;
       controls.enabled = true;
@@ -457,7 +633,7 @@ async function init() {
   });
   window.addEventListener('pointerup', () => STAGE.classList.remove('is-dragging'));
   canvas.addEventListener('wheel', () => {
-    if (activeTween) return;
+    if (activeTween || transitioning) return;
     hideHint();
   }, { passive: true });
   controls.addEventListener('start', markFreeView);
@@ -497,11 +673,18 @@ async function init() {
         activeTween = null;
         controls.update();
       }
+    } else if (presentation === 'desk') {
+      // Keep the orbit target on/around the display tank rather than letting a
+      // pan push the camera through the studio wall.
+      controls.target.x = clamp(controls.target.x, DESK_TARGET.x[0], DESK_TARGET.x[1]);
+      controls.target.y = clamp(controls.target.y, DESK_TARGET.y[0], DESK_TARGET.y[1]);
+      controls.target.z = clamp(controls.target.z, DESK_TARGET.z[0], DESK_TARGET.z[1]);
+      controls.update();
     } else {
       // keep the target inside the city and the lens above the wet asphalt
-      controls.target.x = clamp(controls.target.x, -18, 18);
-      controls.target.y = clamp(controls.target.y, 1, 50);
-      controls.target.z = clamp(controls.target.z, -115, 42);
+      controls.target.x = clamp(controls.target.x, CITY_TARGET.x[0], CITY_TARGET.x[1]);
+      controls.target.y = clamp(controls.target.y, CITY_TARGET.y[0], CITY_TARGET.y[1]);
+      controls.target.z = clamp(controls.target.z, CITY_TARGET.z[0], CITY_TARGET.z[1]);
       controls.update();
       keepCameraClear(dt);
     }
@@ -553,8 +736,8 @@ async function init() {
   composer.render(0);
   renderer.compile(scene, camera);
 
-  setLoader('CITY ONLINE', 100);
-  document.getElementById('loader-step').textContent = 'CITY ONLINE';
+  setLoader('TERRARIUM ONLINE', 100);
+  document.getElementById('loader-step').textContent = 'TERRARIUM ONLINE';
   await nextFrame();
   document.body.classList.remove('is-loading');
   document.body.classList.add('is-ready');
@@ -568,14 +751,35 @@ async function init() {
     transit,
     people,
     weather,
+    terrarium,
     timeOfDay,
     shadows: shadowSetup,
     gtaoPass,
     smaaPass,
+    get presentation() {
+      return presentation;
+    },
+    /** Current effective GTAO values; radius/thickness are view-dependent. */
     ambientOcclusion: {
-      radius: gtaoPass.gtaoMaterial.uniforms.radius.value,
-      samples: gtaoPass.gtaoMaterial.defines.SAMPLES,
+      get radius() {
+        return gtaoPass.gtaoMaterial.uniforms.radius.value;
+      },
+      get thickness() {
+        return gtaoPass.gtaoMaterial.uniforms.thickness.value;
+      },
+      get samples() {
+        return gtaoPass.gtaoMaterial.defines.SAMPLES;
+      },
       blendIntensity: gtaoPass.blendIntensity,
+      reference: {
+        radius: 0.35,
+        thickness: 1.0,
+        samples: 16,
+        blendIntensity: 0.85,
+        deskRadius: DESK_AO.radius,
+        deskThickness: DESK_AO.thickness,
+        deskFogScale: DESK_FOG_SCALE,
+      },
     },
     /** Internal QA hooks: freeze/resume the RAF-driven simulation. */
     pause: () => { running = false; },
@@ -585,6 +789,9 @@ async function init() {
         clock.getDelta();
         requestAnimationFrame(render);
       }
+    },
+    setView: (name, duration = 1.7) => {
+      if (name === 'desk' || VIEWS[name]) flyTo(name, duration);
     },
     mergeStats: { city: cityMergeStats },
     stats: {
