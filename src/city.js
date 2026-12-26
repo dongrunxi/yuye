@@ -2275,11 +2275,14 @@ export function buildCity(scene, fog) {
 
   // ---- ambient / key lighting ----
   const hemi = new THREE.HemisphereLight(0x3156a8, 0x04060e, 1.15);
+  hemi.name = 'city-hemi';
   root.add(hemi);
   const moon = new THREE.DirectionalLight(0x4d74ff, 1.0);
+  moon.name = 'city-key';
   moon.position.set(-40, 90, 50);
   root.add(moon);
   const fill = new THREE.DirectionalLight(0xff4fae, 0.55);
+  fill.name = 'city-fill';
   fill.position.set(60, 40, -40);
   root.add(fill);
 
@@ -2403,6 +2406,7 @@ export function buildCity(scene, fog) {
     tower,
     collisionBoxes: COLLISION_BOXES,
     streetLights: pointLights,
+    lights: { hemi, key: moon, fill },
     materials: { pavementMat, darkMetal, facadeMats },
   };
 }

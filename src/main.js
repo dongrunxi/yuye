@@ -13,6 +13,7 @@ import { buildPeople } from './people.js';
 import { buildWeather } from './weather.js';
 import { setTextureAnisotropy } from './textures.js';
 import { mergeStaticMeshes } from './merge.js';
+import { createTimeOfDaySystem } from './lighting.js';
 
 const STAGE = document.getElementById('stage');
 const LOADING = document.getElementById('loading');
@@ -22,6 +23,10 @@ const ABOUT = document.getElementById('about');
 const HINT = document.getElementById('hint');
 const VIEW_TAG_TEXT = document.getElementById('view-tag-text');
 const PRESET_BUTTONS = [...document.querySelectorAll('.preset-btn')];
+const BTN_TIME = document.getElementById('btn-time');
+const TIME_LABEL = document.getElementById('time-label');
+const PERIOD_LABEL = document.getElementById('period-label');
+const CLOCK_LABEL = document.getElementById('clock-label');
 
 const VIEWS = {
   street: {
@@ -258,6 +263,36 @@ async function init() {
   setLoader('FINALIZING EXPOSURE', 95);
   await nextFrame();
 
+  // ---- time of day (night is the default look; day/dusk are additive) ----
+  const timeOfDay = createTimeOfDaySystem({
+    renderer,
+    scene,
+    sky,
+    lights: city.lights,
+    bloomPass,
+    initial: 'night',
+  });
+
+  const refreshTimeUi = () => {
+    const { mode, config, next } = timeOfDay.getSnapshot();
+    if (BTN_TIME) {
+      BTN_TIME.dataset.mode = config.id;
+      BTN_TIME.setAttribute('aria-label', `切换时段，当前${config.label}`);
+      BTN_TIME.title = `切换时段：${config.label} → ${next.label}`;
+    }
+    if (TIME_LABEL) TIME_LABEL.textContent = config.label;
+    if (PERIOD_LABEL) PERIOD_LABEL.textContent = config.period;
+    if (CLOCK_LABEL) CLOCK_LABEL.textContent = config.clock;
+    document.body.dataset.time = config.id;
+    return mode;
+  };
+  const advanceTime = () => {
+    timeOfDay.cycle();
+    refreshTimeUi();
+  };
+  refreshTimeUi();
+  BTN_TIME?.addEventListener('click', advanceTime);
+
   // ---- responsive ----
   const resize = () => {
     const w = STAGE.clientWidth || window.innerWidth;
@@ -380,6 +415,7 @@ async function init() {
     const key = event.key.toLowerCase();
     if (key === 'r') flyTo('street', 1.7);
     if (key === 'h') hideHint();
+    if (key === 't') advanceTime();
   });
 
   const markFreeView = () => {
@@ -506,6 +542,16 @@ async function init() {
     transit,
     people,
     weather,
+    timeOfDay,
+    /** Internal QA hooks: freeze/resume the RAF-driven simulation. */
+    pause: () => { running = false; },
+    resume: () => {
+      if (!running) {
+        running = true;
+        clock.getDelta();
+        requestAnimationFrame(render);
+      }
+    },
     mergeStats: { city: cityMergeStats },
     stats: {
       drawCalls: renderer.info.render.calls,

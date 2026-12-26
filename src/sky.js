@@ -12,6 +12,7 @@ const SKY_VERTEX = /* glsl */ `
 const SKY_FRAGMENT = /* glsl */ `
   uniform float uTime;
   uniform float uFlash;
+  uniform float uMode;
   varying vec3 vDir;
 
   float hash31(vec3 p) {
@@ -54,10 +55,68 @@ const SKY_FRAGMENT = /* glsl */ `
     vec3 dir = normalize(vDir);
     float h = clamp(dir.y, -0.15, 1.0);
 
-    // Base atmosphere: deep ink zenith, electric navy horizon.
-    vec3 zenith = vec3(0.004, 0.009, 0.04);
-    vec3 mid = vec3(0.011, 0.031, 0.105);
-    vec3 horizon = vec3(0.028, 0.058, 0.165);
+    // Time-of-day palettes. uMode: 0 = night, 1 = dusk, 2 = day.
+    // Night retains the original palette; additive tints are pre-multiplied
+    // with the coefficients they previously used later in main().
+    vec3 zenith;
+    vec3 mid;
+    vec3 horizon;
+    vec3 cloudDeep;
+    vec3 cloudMid;
+    vec3 cloudLit;
+    vec3 horizonTint;
+    vec3 cyanTint;
+    vec3 magentaTint;
+    vec3 bandTint;
+    vec3 bandMagentaTint;
+    vec3 godTint;
+    float flashGain = 1.0;
+
+    if (uMode < 0.5) {
+      zenith = vec3(0.004, 0.009, 0.04);
+      mid = vec3(0.011, 0.031, 0.105);
+      horizon = vec3(0.028, 0.058, 0.165);
+      cloudDeep = vec3(0.006, 0.014, 0.047);
+      cloudMid = vec3(0.031, 0.066, 0.168);
+      cloudLit = vec3(0.082, 0.185, 0.415);
+      horizonTint = vec3(0.102, 0.0255, 0.1275);
+      cyanTint = vec3(0.05, 0.245, 0.43);
+      magentaTint = vec3(0.1944, 0.0288, 0.18);
+      bandTint = vec3(0.0256, 0.10, 0.24);
+      bandMagentaTint = vec3(0.13, 0.0195, 0.1105);
+      godTint = vec3(0.0161, 0.0437, 0.092);
+    } else if (uMode < 1.5) {
+      // Dusk: violet sky above a warm city-lit horizon.
+      zenith = vec3(0.008, 0.012, 0.04);
+      mid = vec3(0.055, 0.035, 0.10);
+      horizon = vec3(0.18, 0.085, 0.13);
+      cloudDeep = vec3(0.016, 0.014, 0.04);
+      cloudMid = vec3(0.08, 0.048, 0.11);
+      cloudLit = vec3(0.32, 0.15, 0.20);
+      horizonTint = vec3(0.30, 0.11, 0.10);
+      cyanTint = vec3(0.04, 0.11, 0.18);
+      magentaTint = vec3(0.24, 0.04, 0.15);
+      bandTint = vec3(0.04, 0.07, 0.12);
+      bandMagentaTint = vec3(0.12, 0.02, 0.09);
+      godTint = vec3(0.10, 0.07, 0.08);
+      flashGain = 0.65;
+    } else {
+      // Day: a bright, overcast rain sky that still sits in the same city.
+      zenith = vec3(0.035, 0.065, 0.13);
+      mid = vec3(0.10, 0.16, 0.25);
+      horizon = vec3(0.25, 0.31, 0.38);
+      cloudDeep = vec3(0.06, 0.08, 0.12);
+      cloudMid = vec3(0.14, 0.18, 0.24);
+      cloudLit = vec3(0.34, 0.40, 0.47);
+      horizonTint = vec3(0.10, 0.12, 0.14);
+      cyanTint = vec3(0.02, 0.04, 0.06);
+      magentaTint = vec3(0.025, 0.015, 0.025);
+      bandTint = vec3(0.04, 0.055, 0.075);
+      bandMagentaTint = vec3(0.015, 0.008, 0.012);
+      godTint = vec3(0.12, 0.14, 0.16);
+      flashGain = 0.18;
+    }
+
     vec3 sky = mix(horizon, mid, smoothstep(0.0, 0.28, h));
     sky = mix(sky, zenith, smoothstep(0.28, 0.86, h));
 
@@ -80,14 +139,11 @@ const SKY_FRAGMENT = /* glsl */ `
     float cyanSky = exp(-pow(length(dir.xz - vec2(-0.13, -0.86)) * 1.55, 2.0)) * smoothstep(0.02, 0.5, h);
     float magentaSky = exp(-pow(length(dir.xz - vec2(0.74, -0.36)) * 2.1, 2.0)) * smoothstep(0.0, 0.45, h);
 
-    vec3 cloudDeep = vec3(0.006, 0.014, 0.047);
-    vec3 cloudMid = vec3(0.031, 0.066, 0.168);
-    vec3 cloudLit = vec3(0.082, 0.185, 0.415);
     vec3 cloudCol = mix(cloudDeep, cloudMid, smoothstep(0.3, 0.72, clouds));
     cloudCol = mix(cloudCol, cloudLit, density * 0.8);
-    cloudCol += vec3(0.12, 0.03, 0.15) * horizonLight * 0.85;
-    cloudCol += vec3(0.05, 0.245, 0.43) * cyanSky * (0.35 + 0.55 * density);
-    cloudCol += vec3(0.27, 0.04, 0.25) * magentaSky * 0.72;
+    cloudCol += horizonTint * horizonLight;
+    cloudCol += cyanTint * cyanSky * (0.35 + 0.55 * density);
+    cloudCol += magentaTint * magentaSky;
     cloudCol = mix(cloudDeep, cloudCol, 0.32 + 0.68 * wisps);
 
     // Keep a clearer pocket around the whale projection.
@@ -98,17 +154,17 @@ const SKY_FRAGMENT = /* glsl */ `
 
     // City glow hugging the rooftops.
     float band = exp(-max(dir.y, 0.0) * 11.5);
-    sky += vec3(0.032, 0.125, 0.30) * band * 0.8;
-    sky += vec3(0.2, 0.03, 0.17) * exp(-pow((dir.x - 0.55) * 2.8, 2.0)) * band * 0.65;
+    sky += bandTint * band;
+    sky += bandMagentaTint * exp(-pow((dir.x - 0.55) * 2.8, 2.0)) * band;
 
     // Wide soft god-ray pocket behind the skyline.
     vec3 glowDir = normalize(vec3(-0.12, 0.31, -1.0));
     float glow = pow(max(dot(dir, glowDir), 0.0), 16.0);
-    sky += vec3(0.07, 0.19, 0.4) * glow * 0.23;
+    sky += godTint * glow;
 
-    // Lightning hidden inside the storm.
-    sky += cloudCol * density * uFlash * 3.2;
-    sky += vec3(0.10, 0.16, 0.30) * uFlash * cloudFade * 0.5;
+    // Lightning hidden inside the storm; reduced in daylight.
+    sky += cloudCol * density * uFlash * 3.2 * flashGain;
+    sky += vec3(0.10, 0.16, 0.30) * uFlash * cloudFade * 0.5 * flashGain;
 
     // Vignette toward the nadir.
     sky *= mix(0.72, 1.0, smoothstep(-0.12, 0.12, dir.y));
@@ -123,6 +179,7 @@ export function createSky(scene) {
     uniforms: {
       uTime: { value: 0 },
       uFlash: { value: 0 },
+      uMode: { value: 0 },
     },
     vertexShader: SKY_VERTEX,
     fragmentShader: SKY_FRAGMENT,
