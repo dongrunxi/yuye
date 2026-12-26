@@ -14,6 +14,7 @@ import { buildWeather } from './weather.js';
 import { setTextureAnisotropy } from './textures.js';
 import { mergeStaticMeshes } from './merge.js';
 import { createTimeOfDaySystem } from './lighting.js';
+import { setupSceneShadows } from './shadows.js';
 
 const STAGE = document.getElementById('stage');
 const LOADING = document.getElementById('loading');
@@ -263,6 +264,15 @@ async function init() {
   setLoader('FINALIZING EXPOSURE', 95);
   await nextFrame();
 
+  // ---- key-light shadows on opaque lit geometry only ----
+  const shadowSetup = setupSceneShadows({
+    renderer,
+    scene,
+    sky,
+    keyLight: city.lights.key,
+    city,
+  });
+
   // ---- time of day (night is the default look; day/dusk are additive) ----
   const timeOfDay = createTimeOfDaySystem({
     renderer,
@@ -507,6 +517,7 @@ async function init() {
       if (fps < 28 && qualityLevel < 2 && !activeTween) {
         qualityLevel++;
         currentPixelRatio = qualityLevel === 1 ? Math.min(currentPixelRatio, 1) : 0.82;
+        shadowSetup.setQuality(qualityLevel);
         renderer.setPixelRatio(currentPixelRatio);
         composer.setPixelRatio(currentPixelRatio);
         composer.setSize(STAGE.clientWidth || window.innerWidth, STAGE.clientHeight || window.innerHeight);
@@ -543,6 +554,7 @@ async function init() {
     people,
     weather,
     timeOfDay,
+    shadows: shadowSetup,
     /** Internal QA hooks: freeze/resume the RAF-driven simulation. */
     pause: () => { running = false; },
     resume: () => {
