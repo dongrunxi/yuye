@@ -82,6 +82,44 @@ function tubeBetween(a, b, radius, material, radial = 10) {
   return m;
 }
 
+/** Slightly lightened/darkened hex derived from a base colour (kept in the dark palette). */
+function shadeHex(hex, factor) {
+  return new THREE.Color(hex).multiplyScalar(factor).getHex();
+}
+
+const _ringA = new THREE.Vector3();
+const _ringB = new THREE.Vector3();
+const _ringPos = new THREE.Vector3();
+const _ringDir = new THREE.Vector3();
+
+/** A torus positioned along the a→b axis at parameter t (rope/clamp rings, coils, cuffs). */
+function addRing(parent, a, b, t, radius, tube, material, radial = 10) {
+  _ringDir.subVectors(b, a);
+  _ringPos.copy(a).addScaledVector(_ringDir, t);
+  const mesh = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 4, radial), material);
+  mesh.position.copy(_ringPos);
+  mesh.quaternion.setFromUnitVectors(Z_AXIS, _ringDir.normalize());
+  parent.add(mesh);
+  return mesh;
+}
+
+/** A thin tube through a list of world-space points (cables, straps, umbrella hooks). */
+function addCurveTube(parent, points, radius, material, tubular = 10, radial = 5) {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, tubular, radius, radial, false), material);
+  parent.add(mesh);
+  return mesh;
+}
+
+/** A rectangular bar oriented along a→b. */
+function addBarBetween(parent, a, b, width, depth, material) {
+  const len = a.distanceTo(b);
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, len, depth), material);
+  setObjectBetween(mesh, a, b);
+  parent.add(mesh);
+  return mesh;
+}
+
 /* ------------------------------------------------------------------ *
  *  Motorcycles
  * ------------------------------------------------------------------ */
@@ -94,6 +132,7 @@ export function createBike(options = {}) {
     rider = hero,
     deliveryBox = hero,
     kickstand = false,
+    kickstandLean = 0,
   } = options;
 
   const group = new THREE.Group();
@@ -112,6 +151,18 @@ export function createBike(options = {}) {
   const headMat = neonMaterial(0xf2fbff, hero ? 4.5 : 0.8);
   const cyanGlowMat = neonMaterial(accent, 2.8);
 
+  // Shared bolt-on materials (std() caches them, which also lets the static
+  // merge group the small parts by material instead of per mesh).
+  const darkMetal = std(0x121a25, 0.42, 0.82);
+  const tireShoulder = std(0x0c1219, 0.84, 0.03);
+  const brakeSteel = std(0x7e8b9c, 0.28, 0.92);
+  const leatherTrim = std(0x182231, 0.62, 0.12);
+  const finMat = std(0x1b2532, 0.52, 0.78);
+  const cableMat = std(0x0a1017, 0.62, 0.1);
+  const indicatorHousing = std(0x0c121b, 0.52, 0.42);
+  const reflectiveMat = std(0x9fb2c5, 0.4, 0.3);
+  const mirrorGlassMat = new THREE.MeshBasicMaterial({ color: 0x75d9ff, toneMapped: false, side: THREE.DoubleSide });
+
   // Accepts an existing Mesh or a bare Geometry (a default dark material is applied
   // and can be swapped with `.material = ...` immediately afterwards).
   const add = (thing, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) => {
@@ -122,31 +173,111 @@ export function createBike(options = {}) {
     return mesh;
   };
 
-  const makeWheel = (radius, width = 0.23) => {
+  const makeWheel = (radius, width = 0.23, sprocket = false) => {
     const wheel = new THREE.Group();
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.7, radius * 0.3, 12, 30), rubber);
+
+    // Tire – the old build scaled local X after the axle rotation, which
+    // squashed the rolling plane and pushed the spokes through the tire.
+    // Scaling local Z instead gives the tire its real axial width.
+    const tire = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.7, radius * 0.3, 14, 32), rubber);
     tire.rotation.y = Math.PI / 2;
-    tire.scale.x = width / 0.26;
+    tire.scale.z = width / 0.26;
     wheel.add(tire);
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.48, radius * 0.48, 0.09, 28), rimMat);
+
+    // Raised shoulder bands + tread blocks.
+    const shoulderGeo = new THREE.TorusGeometry(radius * 0.86, radius * 0.028, 5, 26);
+    for (const side of [-1, 1]) {
+      const shoulder = new THREE.Mesh(shoulderGeo, tireShoulder);
+      shoulder.rotation.y = Math.PI / 2;
+      shoulder.position.x = side * width * 0.4;
+      wheel.add(shoulder);
+    }
+    const treadGeo = new THREE.BoxGeometry(width * 0.52, radius * 0.05, radius * 0.12);
+    const treadCount = 14;
+    for (let i = 0; i < treadCount; i++) {
+      const a = (i / treadCount) * TAU;
+      const tread = new THREE.Mesh(treadGeo, tireShoulder);
+      tread.position.set(0, Math.cos(a) * radius * 0.982, Math.sin(a) * radius * 0.982);
+      tread.rotation.x = a;
+      wheel.add(tread);
+    }
+
+    // Open rim barrel: the hub, spokes and rotor stay readable through it.
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.42, radius * 0.42, width * 0.66, 24, 1, true), rimMat);
     rim.rotation.z = Math.PI / 2;
     wheel.add(rim);
-    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.58, radius * 0.045, 6, 28), rimMat);
-    rimRing.rotation.y = Math.PI / 2;
-    wheel.add(rimRing);
-    const disc = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.33, radius * 0.035, 6, 22), rimMat);
-    disc.rotation.y = Math.PI / 2;
-    wheel.add(disc);
+    const lipGeo = new THREE.TorusGeometry(radius * 0.42, radius * 0.025, 5, 26);
+    for (const side of [-1, 1]) {
+      const lip = new THREE.Mesh(lipGeo, rimMat);
+      lip.rotation.y = Math.PI / 2;
+      lip.position.x = side * width * 0.33;
+      wheel.add(lip);
+    }
+
+    // Hub, axle and axle nuts.
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.17, radius * 0.17, width * 0.5, 14), rimMat);
+    hub.rotation.z = Math.PI / 2;
+    wheel.add(hub);
+    const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.085, radius * 0.085, width * 0.66, 10), chrome);
+    hubCap.rotation.z = Math.PI / 2;
+    wheel.add(hubCap);
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.05, radius * 0.05, width + 0.16, 8), darkMetal);
+    axle.rotation.z = Math.PI / 2;
+    wheel.add(axle);
+    const nutGeo = new THREE.CylinderGeometry(radius * 0.085, radius * 0.085, 0.03, 6);
+    for (const side of [-1, 1]) {
+      const nut = new THREE.Mesh(nutGeo, chrome);
+      nut.rotation.z = Math.PI / 2;
+      nut.position.x = side * (width * 0.5 + 0.06);
+      wheel.add(nut);
+    }
+
+    // Two sets of five spokes.
+    const spokeGeo = new THREE.BoxGeometry(0.044, radius * 0.36, 0.034);
     for (let i = 0; i < 5; i++) {
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.045, radius * 0.88, 0.04), rimMat);
+      const spoke = new THREE.Mesh(spokeGeo, rimMat);
+      spoke.position.y = radius * 0.28;
       spoke.rotation.x = (i / 5) * Math.PI;
       wheel.add(spoke);
     }
+    const spokeGeo2 = new THREE.BoxGeometry(0.028, radius * 0.3, 0.026);
+    for (let i = 0; i < 5; i++) {
+      const spoke = new THREE.Mesh(spokeGeo2, darkMetal);
+      spoke.position.y = radius * 0.28;
+      spoke.rotation.x = (i / 5) * Math.PI + Math.PI / 5;
+      wheel.add(spoke);
+    }
+
+    // Vented rotor + carrier, tucked to one side so the caliper can sit outside.
+    const discX = width * 0.28;
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.32, radius * 0.32, 0.012, 26), brakeSteel);
+    disc.rotation.z = Math.PI / 2;
+    disc.position.x = discX;
+    wheel.add(disc);
+    const discEdge = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.325, radius * 0.016, 4, 26), brakeSteel);
+    discEdge.rotation.y = Math.PI / 2;
+    discEdge.position.x = discX;
+    wheel.add(discEdge);
+    const carrier = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.18, radius * 0.026, 4, 18), rimMat);
+    carrier.rotation.y = Math.PI / 2;
+    carrier.position.x = discX;
+    wheel.add(carrier);
+
+    if (sprocket) {
+      const sprocketDisc = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.26, radius * 0.26, 0.022, 20), brakeSteel);
+      sprocketDisc.rotation.z = Math.PI / 2;
+      sprocketDisc.position.x = -width * 0.26;
+      wheel.add(sprocketDisc);
+    }
+
+    // Bake the wheel's own parts by material. The wheel group remains a
+    // separate, spinning unit for animateHeroBike.
+    mergeStaticMeshes(wheel, { name: 'bike-wheel' });
     return wheel;
   };
 
   // ---- wheels ----
-  const rear = makeWheel(0.43, 0.27);
+  const rear = makeWheel(0.43, 0.27, true);
   rear.position.set(0, 0.43, 0.58);
   group.add(rear);
   wheels.push(rear);
@@ -156,6 +287,18 @@ export function createBike(options = {}) {
   group.add(front);
   wheels.push(front);
 
+  // Brake calipers clamp the rotors but stay with the frame, not the wheel.
+  const addCaliper = (cy, cz, radius, width) => {
+    const cx = width * 0.28 + 0.012;
+    const py = cy + radius * 0.24;
+    const pz = cz - radius * 0.19;
+    add(new RoundedBoxGeometry(0.06, 0.13, 0.09, 1, 0.02), cx, py, pz, 0.62).material = rimMat;
+    add(new THREE.BoxGeometry(0.066, 0.025, 0.06), cx, py + 0.04, pz).material = accentMat;
+    add(new THREE.CylinderGeometry(0.016, 0.016, 0.075, 8), cx, py - 0.045, pz + 0.01, 0, 0, Math.PI / 2).material = chrome;
+  };
+  addCaliper(0.43, 0.58, 0.43, 0.27);
+  addCaliper(0.415, -0.86, 0.415, 0.2);
+
   // swingarm + chain
   const swingL = add(new THREE.BoxGeometry(0.075, 0.11, 1.05), -0.19, 0.52, 0.25);
   const swingR = add(new THREE.BoxGeometry(0.075, 0.11, 1.05), 0.19, 0.52, 0.25);
@@ -163,6 +306,14 @@ export function createBike(options = {}) {
   swingR.rotation.x = 0.09;
   add(new THREE.BoxGeometry(0.08, 0.08, 0.95), -0.25, 0.5, 0.14);
   add(new THREE.CylinderGeometry(0.025, 0.025, 0.95, 8), -0.28, 0.48, 0.3, Math.PI / 2);
+  // chain run, guard and adjusters
+  add(new THREE.CylinderGeometry(0.017, 0.017, 0.86, 6), -0.29, 0.61, 0.17, Math.PI / 2).material = darkMetal;
+  add(new RoundedBoxGeometry(0.04, 0.055, 0.74, 1, 0.018), -0.295, 0.555, 0.34).material = darkMetal;
+  add(new RoundedBoxGeometry(0.09, 0.1, 0.12, 1, 0.02), -0.255, 0.53, 0.79).material = darkMetal;
+  for (const s of [-1, 1]) {
+    add(new THREE.CylinderGeometry(0.07, 0.07, 0.035, 12), s * 0.235, 0.525, 0.22, 0, 0, Math.PI / 2).material = darkMetal;
+    add(new THREE.BoxGeometry(0.04, 0.045, 0.16), s * 0.22, 0.52, 0.72).material = darkMetal;
+  }
 
   // ---- engine & frame ----
   const engine = new THREE.Mesh(new RoundedBoxGeometry(0.48, 0.44, 0.58, 3, 0.1), engineMat);
@@ -177,21 +328,58 @@ export function createBike(options = {}) {
   add(new THREE.BoxGeometry(0.1, 0.58, 0.12), 0, 0.72, -0.5, 0.28);
   add(new THREE.BoxGeometry(0.44, 0.09, 0.5), 0, 0.51, -0.22);
 
+  // engine cooling fins, case bolts and drain plug
+  for (let i = 0; i < 5; i++) {
+    add(new THREE.BoxGeometry(0.52, 0.018, 0.36), 0, 0.545 + i * 0.065, -0.02).material = finMat;
+  }
+  for (const s of [-1, 1]) {
+    for (const [yy, zz] of [[0.56, -0.27], [0.56, 0.15], [0.84, -0.27], [0.84, 0.15]]) {
+      add(new THREE.CylinderGeometry(0.02, 0.02, 0.04, 6), s * 0.268, yy, zz, 0, 0, Math.PI / 2).material = chrome;
+    }
+    for (let i = 0; i < 3; i++) {
+      const a = 0.4 + (i / 3) * TAU;
+      add(new THREE.CylinderGeometry(0.016, 0.016, 0.03, 6), s * 0.302, 0.7 + Math.cos(a) * 0.11, -0.02 + Math.sin(a) * 0.11, 0, 0, Math.PI / 2).material = chrome;
+    }
+  }
+  add(new THREE.CylinderGeometry(0.03, 0.03, 0.04, 8), 0, 0.47, 0.12).material = chrome;
+
   // radiator with glowing slats
   add(new THREE.BoxGeometry(0.36, 0.28, 0.06), 0, 0.78, -0.6, 0.16);
   for (let i = 0; i < 3; i++) {
     add(new THREE.BoxGeometry(0.3, 0.03, 0.02), 0, 0.7 + i * 0.075, -0.635, 0.16).material = accentMat;
+  }
+  // radiator fins between the lit slats, plus painted side shrouds
+  for (let i = 0; i < 5; i++) {
+    add(new THREE.BoxGeometry(0.014, 0.22, 0.012), -0.12 + i * 0.06, 0.78, -0.629, 0.16).material = darkMetal;
+  }
+  for (const s of [-1, 1]) {
+    add(new RoundedBoxGeometry(0.06, 0.3, 0.34, 1, 0.025), s * 0.215, 0.8, -0.55, 0.16).material = bodyMat;
+    add(new THREE.BoxGeometry(0.012, 0.06, 0.2), s * 0.249, 0.84, -0.55, 0.16).material = accentMat;
   }
 
   // fuel tank
   const tank = new THREE.Mesh(new THREE.SphereGeometry(0.35, 26, 16), bodyMat);
   add(tank, 0, 1.03, -0.22, 0, 0, 0);
   tank.scale.set(1.0, 0.82, 1.68);
-  // tank top cap
-  add(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.035, 14), rimMat), 0, 1.22, -0.28);
+  // tank top cap (sits on the crown of the tank, with a ring and hinge)
+  add(new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.035, 14), rimMat), 0, 1.327, -0.28);
+  add(new THREE.TorusGeometry(0.075, 0.013, 5, 18), 0, 1.328, -0.28, Math.PI / 2);
+  add(new THREE.BoxGeometry(0.03, 0.022, 0.06), 0.075, 1.332, -0.28).material = chrome;
   // tank graphic stripes
   for (const s of [-1, 1]) {
     add(new THREE.BoxGeometry(0.018, 0.06, 0.74), s * 0.29, 1.03, -0.25, 0.08, 0, s * -0.22).material = accentMat;
+  }
+  // tank strap over the front of the tank + rubber knee grips
+  addCurveTube(group, [
+    new THREE.Vector3(0, 1.232, -0.65),
+    new THREE.Vector3(0, 1.3, -0.45),
+    new THREE.Vector3(0, 1.322, -0.28),
+    new THREE.Vector3(0, 1.315, -0.08),
+    new THREE.Vector3(0, 1.278, 0.1),
+    new THREE.Vector3(0, 1.247, 0.18),
+  ], 0.02, leatherTrim, 12, 5);
+  for (const s of [-1, 1]) {
+    add(new RoundedBoxGeometry(0.05, 0.12, 0.2, 1, 0.022), s * 0.3, 0.925, 0.06).material = leatherTrim;
   }
 
   // seat / tail
@@ -200,18 +388,33 @@ export function createBike(options = {}) {
   const cowl = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.21, 0.52, 3, 0.08), bodyMat);
   add(cowl, 0, 1.06, 0.7, -0.1);
   add(new THREE.Mesh(new RoundedBoxGeometry(0.29, 0.07, 0.5, 2, 0.03), rubber), 0, 0.86, 0.72, 0.06);
+  // seat piping, seat strap and tail vents
+  for (const s of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.01, 0.045, 0.62), s * 0.197, 1.105, 0.3).material = leatherTrim;
+    add(new THREE.BoxGeometry(0.012, 0.07, 0.16), s * 0.163, 1.058, 0.78, -0.1).material = darkMetal;
+  }
+  add(new THREE.BoxGeometry(0.4, 0.016, 0.05), 0, 1.186, 0.34).material = leatherTrim;
+  add(new THREE.BoxGeometry(0.24, 0.013, 0.07), 0, 0.956, 0.88, -0.1).material = accentMat;
 
   // tail light, signals, plate
+  add(new RoundedBoxGeometry(0.31, 0.09, 0.055, 1, 0.022), 0, 1.11, 0.955).material = darkMetal;
   add(new THREE.BoxGeometry(0.27, 0.055, 0.045), 0, 1.11, 0.985).material = redMat;
   for (const s of [-1, 1]) {
     add(new THREE.SphereGeometry(0.035, 10, 8), s * 0.32, 1.02, 0.93).material = amberMat;
+    add(new RoundedBoxGeometry(0.06, 0.06, 0.07, 1, 0.02), s * 0.32, 1.02, 0.9).material = indicatorHousing;
     add(new THREE.BoxGeometry(0.05, 0.035, 0.05), s * 0.2, 0.93, 0.98).material = rimMat;
+    group.add(tubeBetween(new THREE.Vector3(s * 0.27, 1.035, 0.955), new THREE.Vector3(s * 0.31, 1.025, 0.925), 0.01, darkMetal, 6));
   }
   // plate
   const plateMat = new THREE.MeshBasicMaterial({ map: createPlateTexture(), toneMapped: false, color: new THREE.Color(0.92, 0.92, 0.92), side: THREE.DoubleSide });
+  const plateBack = add(new RoundedBoxGeometry(0.39, 0.2, 0.022, 1, 0.025), 0, 0.842, 0.992, -0.12);
+  plateBack.material = darkMetal;
   const plate = add(new THREE.PlaneGeometry(0.34, 0.17), 0, 0.838, 1.015, -0.12);
   plate.material = plateMat;
   add(new THREE.BoxGeometry(0.37, 0.045, 0.045), 0, 0.935, 0.995, 0.08);
+  for (const s of [-1, 1]) {
+    add(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 6), s * 0.14, 0.87, 1.025, Math.PI / 2).material = chrome;
+  }
   if (hero) {
     const tailGlow = createGlowSprite(0xff2234, 1.4, 0.6);
     tailGlow.position.set(0, 1.1, 1.05);
@@ -225,24 +428,68 @@ export function createBike(options = {}) {
   group.add(tubeBetween(new THREE.Vector3(-0.18, 0.56, 0.08), new THREE.Vector3(-0.27, 0.52, 0.95), 0.045, rimMat));
   const exhaustHole = add(new THREE.CircleGeometry(0.074, 16), 0.336, 0.575, 1.125, 0, 0, 0);
   exhaustHole.material = std(0x020408, 0.9, 0.1);
+  // exhaust clamps, heat shield, hanger and tip trim
+  {
+    const exA = new THREE.Vector3(0.29, 0.5, 0.55);
+    const exB = new THREE.Vector3(0.33, 0.56, 1.0);
+    const exC = new THREE.Vector3(0.335, 0.575, 1.12);
+    addRing(group, exA, exB, 0.12, 0.083, 0.011, darkMetal, 14);
+    addRing(group, exA, exB, 0.88, 0.085, 0.011, darkMetal, 14);
+    addRing(group, exB, exC, 0.6, 0.099, 0.012, chrome, 14);
+    add(new RoundedBoxGeometry(0.09, 0.02, 0.34, 1, 0.01), 0.372, 0.645, 0.77, -0.13).material = darkMetal;
+    for (const zz of [0.65, 0.89]) {
+      add(new THREE.BoxGeometry(0.03, 0.04, 0.035), 0.36, 0.615, zz).material = darkMetal;
+    }
+    add(new RoundedBoxGeometry(0.03, 0.16, 0.05, 1, 0.012), 0.315, 0.68, 0.86).material = darkMetal;
+  }
 
   // footpegs
   for (const s of [-1, 1]) {
     add(new THREE.CylinderGeometry(0.025, 0.025, 0.2, 8), s * 0.34, 0.54, 0.18, 0, 0, Math.PI / 2);
+    add(new RoundedBoxGeometry(0.045, 0.14, 0.13, 1, 0.02), s * 0.25, 0.535, 0.175).material = darkMetal;
+    add(new RoundedBoxGeometry(0.02, 0.1, 0.16, 1, 0.01), s * 0.3, 0.62, 0.18).material = darkMetal;
+    add(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 8), s * 0.442, 0.54, 0.18, 0, 0, Math.PI / 2).material = rubber;
+    group.add(tubeBetween(new THREE.Vector3(s * 0.32, 0.49, 0.09), new THREE.Vector3(s * 0.42, 0.44, 0.015), 0.011, chrome, 6));
+    add(new THREE.CylinderGeometry(0.018, 0.018, 0.055, 8), s * 0.425, 0.44, 0.012, 0, 0, Math.PI / 2).material = rubber;
   }
 
   // front forks & fender
   for (const s of [-1, 1]) {
     group.add(tubeBetween(new THREE.Vector3(s * 0.13, 1.0, -0.65), new THREE.Vector3(s * 0.13, 0.44, -0.86), 0.038, chrome));
     group.add(tubeBetween(new THREE.Vector3(s * 0.13, 0.72, -0.75), new THREE.Vector3(s * 0.13, 0.38, -0.87), 0.052, rimMat));
+    const forkTop = new THREE.Vector3(s * 0.13, 1.0, -0.65);
+    const forkBottom = new THREE.Vector3(s * 0.13, 0.44, -0.86);
+    // fork seal and rubber dust boot
+    addRing(group, forkTop, forkBottom, 0.33, 0.054, 0.014, darkMetal, 12);
+    addRing(group, forkTop, forkBottom, 0.42, 0.056, 0.018, rubber, 12);
+    add(new THREE.CylinderGeometry(0.04, 0.04, 0.035, 10), s * 0.13, 1.015, -0.644).material = chrome;
+    // axle clamp + nut
+    add(new RoundedBoxGeometry(0.07, 0.08, 0.1, 1, 0.02), s * 0.155, 0.42, -0.86).material = darkMetal;
+    add(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 8), s * 0.19, 0.42, -0.86, 0, 0, Math.PI / 2).material = chrome;
+    // fender stay
+    group.add(tubeBetween(new THREE.Vector3(s * 0.14, 0.64, -0.79), new THREE.Vector3(s * 0.155, 0.84, -0.61), 0.011, darkMetal, 6));
   }
   add(new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.08, 0.58, 2, 0.06), bodyMat), 0, 0.86, -0.84, 0.08);
+  add(new THREE.BoxGeometry(0.2, 0.012, 0.06), 0, 0.92, -1.05, 0.08).material = accentMat;
+  // triple clamps, steering head and clamp bolts
+  add(new RoundedBoxGeometry(0.34, 0.05, 0.11, 1, 0.02), 0, 0.985, -0.662, -0.36).material = bodyMat2;
+  add(new RoundedBoxGeometry(0.34, 0.055, 0.12, 1, 0.02), 0, 0.815, -0.718, -0.36).material = bodyMat2;
+  group.add(tubeBetween(new THREE.Vector3(0, 0.83, -0.71), new THREE.Vector3(0, 0.99, -0.658), 0.062, darkMetal, 12));
+  for (const s of [-1, 1]) {
+    add(new THREE.CylinderGeometry(0.017, 0.017, 0.045, 6), s * 0.17, 0.985, -0.662, 0, 0, Math.PI / 2).material = chrome;
+    add(new THREE.CylinderGeometry(0.017, 0.017, 0.045, 6), s * 0.17, 0.815, -0.718, 0, 0, Math.PI / 2).material = chrome;
+  }
   add(new THREE.Mesh(new RoundedBoxGeometry(0.4, 0.44, 0.28, 3, 0.1), bodyMat), 0, 1.06, -0.82, 0.22);
   add(new THREE.BoxGeometry(0.28, 0.08, 0.05), 0, 1.22, -0.93, 0.25).material = accentMat;
   // headlight
   const head = add(new THREE.SphereGeometry(0.105, 16, 10), 0, 1.02, -1.0, 0, 0, 0);
   head.scale.set(1.1, 1, 0.62);
   head.material = headMat;
+  add(new THREE.TorusGeometry(0.113, 0.018, 5, 22), 0, 1.02, -0.997).material = darkMetal;
+  for (const s of [-1, 1]) {
+    add(new THREE.SphereGeometry(0.026, 8, 6), s * 0.207, 1.05, -0.9).material = amberMat;
+    add(new RoundedBoxGeometry(0.03, 0.05, 0.06, 1, 0.012), s * 0.2, 1.05, -0.875).material = indicatorHousing;
+  }
   if (hero) {
     const headGlow = createGlowSprite(0xe7f8ff, 1.9, 0.7);
     headGlow.position.set(0, 1.02, -1.08);
@@ -254,7 +501,21 @@ export function createBike(options = {}) {
     group.add(tubeBetween(new THREE.Vector3(s * 0.28, 1.28, -0.8), new THREE.Vector3(s * 0.4, 1.31, -0.79), 0.036, rubber));
     group.add(tubeBetween(new THREE.Vector3(s * 0.34, 1.3, -0.8), new THREE.Vector3(s * 0.46, 1.42, -0.8), 0.014, rimMat));
     add(new THREE.Mesh(new RoundedBoxGeometry(0.15, 0.085, 0.035, 2, 0.03), bodyMat2), s * 0.46, 1.45, -0.81, 0, s * 0.18, 0);
-    add(new THREE.PlaneGeometry(0.115, 0.055), s * 0.46, 1.45, -0.79, 0, 0, 0).material = new THREE.MeshBasicMaterial({ color: 0x75d9ff, toneMapped: false, side: THREE.DoubleSide });
+    add(new THREE.PlaneGeometry(0.115, 0.055), s * 0.46, 1.45, -0.79, 0, 0, 0).material = mirrorGlassMat;
+    // bar-end weight, brake lever, master cylinder, riser and cables
+    add(new THREE.CylinderGeometry(0.034, 0.034, 0.04, 10), s * 0.425, 1.285, -0.79, 0, 0, Math.PI / 2).material = chrome;
+    group.add(tubeBetween(new THREE.Vector3(s * 0.3, 1.285, -0.765), new THREE.Vector3(s * 0.43, 1.26, -0.72), 0.009, chrome, 6));
+    add(new THREE.SphereGeometry(0.014, 6, 5), s * 0.43, 1.26, -0.72).material = chrome;
+    add(new RoundedBoxGeometry(0.055, 0.055, 0.08, 1, 0.02), s * 0.3, 1.315, -0.755).material = darkMetal;
+    add(new THREE.CylinderGeometry(0.03, 0.03, 0.035, 10), s * 0.3, 1.35, -0.755).material = rubber;
+    add(new THREE.SphereGeometry(0.024, 6, 5), s * 0.34, 1.3, -0.8).material = darkMetal;
+    group.add(tubeBetween(new THREE.Vector3(s * 0.12, 1.12, -0.72), new THREE.Vector3(s * 0.17, 1.275, -0.78), 0.022, darkMetal, 8));
+    addCurveTube(group, [
+      new THREE.Vector3(s * 0.29, 1.25, -0.79),
+      new THREE.Vector3(s * 0.27, 1.2, -0.87),
+      new THREE.Vector3(s * 0.18, 1.14, -0.9),
+      new THREE.Vector3(s * 0.12, 1.08, -0.92),
+    ], 0.007, cableMat, 10, 4);
   }
   // instrument cluster
   add(new THREE.BoxGeometry(0.24, 0.035, 0.12), 0, 1.35, -0.78, -0.35);
@@ -270,6 +531,9 @@ export function createBike(options = {}) {
     depthWrite: false,
   });
   add(new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), screenMat), 0, 1.38, -0.93, -0.38);
+  for (const s of [-1, 1]) {
+    add(new THREE.BoxGeometry(0.035, 0.04, 0.03), s * 0.17, 1.2, -0.87, -0.38).material = darkMetal;
+  }
 
   // under-body neon glow
   add(new THREE.BoxGeometry(0.36, 0.045, 0.85), 0, 0.27, 0.15).material = cyanGlowMat;
@@ -299,21 +563,58 @@ export function createBike(options = {}) {
     const boxGeo = new THREE.BoxGeometry(0.82, 0.74, 0.72);
     const cargo = new THREE.Mesh(boxGeo, boxMats);
     add(cargo, 0, 1.62, 0.69, -0.02, 0, 0);
-    // corner rails
+    // beveled corner rails, corner protectors and lid
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        add(new THREE.BoxGeometry(0.035, 0.77, 0.035), sx * 0.41, 1.62, 0.69 + sz * 0.36).material = bodyMat2;
+        add(new RoundedBoxGeometry(0.05, 0.78, 0.05, 1, 0.02), sx * 0.41, 1.62, 0.69 + sz * 0.36).material = bodyMat2;
+        for (const sy of [-1, 1]) {
+          add(new RoundedBoxGeometry(0.075, 0.075, 0.075, 1, 0.02), sx * 0.402, 1.62 + sy * 0.368, 0.69 + sz * 0.352).material = darkMetal;
+        }
       }
     }
-    // rack
+    add(new RoundedBoxGeometry(0.85, 0.045, 0.75, 1, 0.02), 0, 1.988, 0.69).material = bodyMat2;
+    // hinges at the rear, latches at the sides
+    for (const s of [-1, 1]) {
+      add(new THREE.CylinderGeometry(0.022, 0.022, 0.12, 8), s * 0.22, 1.995, 1.045, 0, 0, Math.PI / 2).material = chrome;
+      add(new RoundedBoxGeometry(0.05, 0.1, 0.03, 1, 0.012), s * 0.27, 1.86, 1.052).material = darkMetal;
+      add(new THREE.BoxGeometry(0.06, 0.035, 0.018), s * 0.27, 1.86, 1.07).material = chrome;
+      // reflective lowering bands on rear + sides
+      add(new THREE.BoxGeometry(0.012, 0.04, 0.72), s * 0.421, 1.29, 0.69).material = reflectiveMat;
+    }
+    add(new THREE.BoxGeometry(0.84, 0.04, 0.012), 0, 1.29, 1.056).material = reflectiveMat;
+    // rack + braces + rubber isolators under the box
     add(new THREE.BoxGeometry(0.76, 0.055, 0.62), 0, 1.22, 0.62);
     for (const s of [-1, 1]) {
-      add(new THREE.BoxGeometry(0.04, 0.12, 0.72), s * 0.3, 1.14, 0.67);
+      add(new THREE.BoxGeometry(0.04, 0.12, 0.72), s * 0.3, 1.14, 0.67).material = darkMetal;
+      group.add(tubeBetween(new THREE.Vector3(s * 0.3, 1.2, 0.96), new THREE.Vector3(s * 0.24, 1.08, 0.8), 0.012, darkMetal, 6));
+      for (const zz of [0.42, 0.4 + 0.5]) {
+        add(new THREE.CylinderGeometry(0.034, 0.034, 0.028, 10), s * 0.32, 1.258, zz).material = rubber;
+      }
     }
-    add(new THREE.BoxGeometry(0.82, 0.045, 0.04), 0, 1.25, 0.98);
+    add(new THREE.BoxGeometry(0.82, 0.045, 0.04), 0, 1.25, 0.98).material = darkMetal;
   } else {
-    // small tail rack
-    add(new THREE.BoxGeometry(0.34, 0.035, 0.36), 0, 1.02, 0.82);
+    // small tail rack with stays and a reflector
+    add(new RoundedBoxGeometry(0.34, 0.035, 0.36, 1, 0.015), 0, 1.02, 0.82).material = bodyMat2;
+    add(new THREE.BoxGeometry(0.12, 0.025, 0.012), 0, 1.04, 1.005).material = redMat;
+    for (const s of [-1, 1]) {
+      group.add(tubeBetween(new THREE.Vector3(s * 0.14, 1.02, 0.78), new THREE.Vector3(s * 0.2, 0.98, 0.62), 0.01, darkMetal, 6));
+    }
+  }
+
+  // pillion grab rail (all bikes)
+  for (const s of [-1, 1]) {
+    group.add(tubeBetween(new THREE.Vector3(s * 0.17, 1.11, 0.5), new THREE.Vector3(s * 0.19, 1.17, 0.86), 0.012, darkMetal, 8));
+  }
+  group.add(tubeBetween(new THREE.Vector3(-0.19, 1.17, 0.86), new THREE.Vector3(0.19, 1.17, 0.86), 0.012, darkMetal, 8));
+
+  // rear hugger over the tire
+  const hugger = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.04, 5, 16, Math.PI * 0.7), bodyMat2);
+  hugger.position.set(0, 0.43, 0.58);
+  hugger.rotation.set(0.12 * Math.PI, Math.PI / 2, 0);
+  group.add(hugger);
+  add(new RoundedBoxGeometry(0.28, 0.045, 0.09, 1, 0.02), 0, 0.605, 0.14, 0.9).material = darkMetal;
+  for (const s of [-1, 1]) {
+    group.add(tubeBetween(new THREE.Vector3(s * 0.14, 0.6, 0.16), new THREE.Vector3(s * 0.19, 0.54, 0.32), 0.012, darkMetal, 6));
   }
 
   // ---- rider ----
@@ -395,12 +696,31 @@ export function createBike(options = {}) {
   }
 
   if (kickstand) {
-    group.add(tubeBetween(
-      new THREE.Vector3(0.15, 0.44, 0.2),
-      new THREE.Vector3(0.44, 0.04, 0.26),
-      0.022,
-      std(0x1b2637, 0.4, 0.8),
-    ));
+    const kickMat = std(0x1b2637, 0.4, 0.8);
+    const kx = 0.44;
+    const kz = 0.26;
+    const lean = kickstandLean || 0;
+    // Solve for the local foot height that puts the pad on the same ground
+    // plane as the tires once the parked bike is leaned around Z.
+    const tireSink = 0.43 * (1 - Math.cos(lean));
+    const footY = -(kx * Math.sin(lean) + tireSink) / Math.cos(lean);
+    const mount = new THREE.Vector3(0.145, 0.445, 0.2);
+    const foot = new THREE.Vector3(kx, footY + 0.022, kz);
+    // Frame bracket + hinge pin.
+    add(new RoundedBoxGeometry(0.075, 0.12, 0.11, 1, 0.025), 0.115, 0.47, 0.2).material = darkMetal;
+    add(new THREE.CylinderGeometry(0.034, 0.034, 0.095, 10), 0.17, 0.44, 0.208, 0, 0, Math.PI / 2).material = kickMat;
+    // Telescoping leg with a chrome inner section.
+    group.add(tubeBetween(mount, foot, 0.022, kickMat, 8));
+    group.add(tubeBetween(mount.clone().lerp(foot, 0.62), foot, 0.015, chrome, 8));
+    // Return-spring coils on the upper leg.
+    for (let i = 0; i < 5; i++) {
+      addRing(group, mount, foot, 0.1 + i * 0.055, 0.029, 0.006, chrome, 10);
+    }
+    // Rubber foot pad, its steel base and a toe lever; the pad stays flat
+    // on the pavement because it is counter-rotated by the parking lean.
+    add(new RoundedBoxGeometry(0.13, 0.03, 0.2, 1, 0.012), kx, footY + 0.015, kz, 0, 0, -lean).material = rubber;
+    add(new THREE.BoxGeometry(0.1, 0.012, 0.16), kx, footY + 0.036, kz, 0, 0, -lean).material = kickMat;
+    add(new RoundedBoxGeometry(0.035, 0.03, 0.07, 1, 0.01), kx + 0.075, footY + 0.014, kz, 0, 0, -lean).material = kickMat;
   }
 
   // Keep the spinning wheels separate; everything else on the bike can be
