@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { clamp, updateSignMaterials, updaters } from './core.js';
 import { createSky } from './sky.js';
 import { buildCity } from './city.js';
@@ -13,6 +14,9 @@ import { buildPeople } from './people.js';
 import { buildWeather } from './weather.js';
 import { setTextureAnisotropy } from './textures.js';
 import { mergeStaticMeshes } from './merge.js';
+import { createTimeOfDaySystem } from './lighting.js';
+import { setupSceneShadows } from './shadows.js';
+import { createGtaoPass } from './post.js';
 
 const STAGE = document.getElementById('stage');
 const LOADING = document.getElementById('loading');
@@ -22,6 +26,10 @@ const ABOUT = document.getElementById('about');
 const HINT = document.getElementById('hint');
 const VIEW_TAG_TEXT = document.getElementById('view-tag-text');
 const PRESET_BUTTONS = [...document.querySelectorAll('.preset-btn')];
+const BTN_TIME = document.getElementById('btn-time');
+const TIME_LABEL = document.getElementById('time-label');
+const PERIOD_LABEL = document.getElementById('period-label');
+const CLOCK_LABEL = document.getElementById('clock-label');
 
 const VIEWS = {
   street: {
@@ -78,9 +86,9 @@ const GRADE_SHADER = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
-    uAberration: { value: 0.0015 },
-    uGrain: { value: 0.032 },
-    uVignette: { value: 0.35 },
+    uAberration: { value: 0.001 },
+    uGrain: { value: 0.026 },
+    uVignette: { value: 0.3 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -213,7 +221,7 @@ async function init() {
   controls.maxPolarAngle = Math.PI * 0.57;
   controls.update();
 
-  // Post-processing: HDR scene -> bloom -> cinematic grade -> ACES output
+  // Post-processing: HDR scene -> GTAO -> bloom -> cinematic grade -> ACES output -> SMAA
   const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
     type: THREE.HalfFloatType,
     samples: 4,
@@ -232,6 +240,11 @@ async function init() {
   gradePass.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
   composer.addPass(gradePass);
   composer.addPass(new OutputPass());
+  // Display-referred SMAA after ACES/OutputPass: it cleans up thin neon,
+  // glass and silhouette edges in the final sRGB image without softening the
+  // linear-grade stage. Adaptive quality disables it at the lowest tier.
+  const smaaPass = new SMAAPass(width, height);
+  composer.addPass(smaaPass);
 
   // ---- build the world in visible stages so the loader can breathe ----
   setLoader('IGNITING SKY DOME', 10);
@@ -257,6 +270,49 @@ async function init() {
 
   setLoader('FINALIZING EXPOSURE', 95);
   await nextFrame();
+
+  // ---- GTAO: insert between scene render and bloom ----
+  const gtaoPass = createGtaoPass({ scene, camera, sky, width, height });
+  composer.insertPass(gtaoPass, 1);
+
+  // ---- key-light shadows on opaque lit geometry only ----
+  const shadowSetup = setupSceneShadows({
+    renderer,
+    scene,
+    sky,
+    keyLight: city.lights.key,
+    city,
+  });
+
+  // ---- time of day (night is the default look; day/dusk are additive) ----
+  const timeOfDay = createTimeOfDaySystem({
+    renderer,
+    scene,
+    sky,
+    lights: city.lights,
+    bloomPass,
+    initial: 'night',
+  });
+
+  const refreshTimeUi = () => {
+    const { mode, config, next } = timeOfDay.getSnapshot();
+    if (BTN_TIME) {
+      BTN_TIME.dataset.mode = config.id;
+      BTN_TIME.setAttribute('aria-label', `切换时段，当前${config.label}`);
+      BTN_TIME.title = `切换时段：${config.label} → ${next.label}`;
+    }
+    if (TIME_LABEL) TIME_LABEL.textContent = config.label;
+    if (PERIOD_LABEL) PERIOD_LABEL.textContent = config.period;
+    if (CLOCK_LABEL) CLOCK_LABEL.textContent = config.clock;
+    document.body.dataset.time = config.id;
+    return mode;
+  };
+  const advanceTime = () => {
+    timeOfDay.cycle();
+    refreshTimeUi();
+  };
+  refreshTimeUi();
+  BTN_TIME?.addEventListener('click', advanceTime);
 
   // ---- responsive ----
   const resize = () => {
@@ -380,6 +436,7 @@ async function init() {
     const key = event.key.toLowerCase();
     if (key === 'r') flyTo('street', 1.7);
     if (key === 'h') hideHint();
+    if (key === 't') advanceTime();
   });
 
   const markFreeView = () => {
@@ -424,7 +481,8 @@ async function init() {
     }
 
     requestAnimationFrame(render);
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const rawDelta = clock.getDelta();
+    const dt = Math.min(rawDelta, 0.05);
     elapsed += dt;
 
     if (activeTween) {
@@ -456,12 +514,13 @@ async function init() {
 
     composer.render(dt);
 
-    // Gentle adaptive resolution if the machine is genuinely struggling.
+    // Gentle adaptive quality if the machine is genuinely struggling:
+    // pixel ratio + shadow map + GTAO + SMAA share the same two-step fallback.
     // Long frame gaps mean the tab was throttled/backgrounded, not that the
     // GPU is slow, so those samples are discarded.
-    if (dt < 0.12) {
+    if (rawDelta < 0.12) {
       fpsFrames++;
-      fpsAccum += dt;
+      fpsAccum += rawDelta;
     } else {
       fpsFrames = 0;
       fpsAccum = 0;
@@ -471,6 +530,9 @@ async function init() {
       if (fps < 28 && qualityLevel < 2 && !activeTween) {
         qualityLevel++;
         currentPixelRatio = qualityLevel === 1 ? Math.min(currentPixelRatio, 1) : 0.82;
+        shadowSetup.setQuality(qualityLevel);
+        gtaoPass.setQuality(qualityLevel);
+        smaaPass.enabled = qualityLevel < 2;
         renderer.setPixelRatio(currentPixelRatio);
         composer.setPixelRatio(currentPixelRatio);
         composer.setSize(STAGE.clientWidth || window.innerWidth, STAGE.clientHeight || window.innerHeight);
@@ -506,6 +568,24 @@ async function init() {
     transit,
     people,
     weather,
+    timeOfDay,
+    shadows: shadowSetup,
+    gtaoPass,
+    smaaPass,
+    ambientOcclusion: {
+      radius: gtaoPass.gtaoMaterial.uniforms.radius.value,
+      samples: gtaoPass.gtaoMaterial.defines.SAMPLES,
+      blendIntensity: gtaoPass.blendIntensity,
+    },
+    /** Internal QA hooks: freeze/resume the RAF-driven simulation. */
+    pause: () => { running = false; },
+    resume: () => {
+      if (!running) {
+        running = true;
+        clock.getDelta();
+        requestAnimationFrame(render);
+      }
+    },
     mergeStats: { city: cityMergeStats },
     stats: {
       drawCalls: renderer.info.render.calls,

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>光影与渲染升级 · 霓虹雨夜</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050b18'/%3E%3Cpath d='M32 8 56 32 32 56 8 32Z' fill='none' stroke='%236cecff' stroke-width='3'/%3E%3Cpath d='M18 36c5-11 11-16 19-16 4 0 7 2 9 5-3 8-8 14-16 14-4 0-8-1-11-4l-3 6' fill='none' stroke='%23f2fbff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<style>
+:root { color-scheme: dark; --bg:#050912; --panel:#0a1220; --line:rgba(130,185,225,.16); --text:#dcebf7; --muted:#86a1b8; --cyan:#63e7ff; --pink:#ff67cf; --gold:#ffd58a; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", system-ui, sans-serif; line-height:1.65; }
+a { color:var(--cyan); text-decoration:none; }
+a:hover { text-decoration:underline; }
+.hero { padding:64px clamp(22px,5vw,76px) 40px; background:radial-gradient(900px 400px at 14% 0%, rgba(57,206,255,.16), transparent 70%), radial-gradient(750px 380px at 90% 10%, rgba(255,76,200,.12), transparent 70%), radial-gradient(720px 340px at 42% 24%, rgba(255,210,154,.07), transparent 70%), linear-gradient(#07111d,#050912); border-bottom:1px solid var(--line); }
+.kicker { font-size:12px; letter-spacing:.24em; color:var(--cyan); opacity:.85; }
+h1 { font-size:clamp(30px,5vw,54px); margin:12px 0 10px; letter-spacing:.05em; }
+.lede { max-width:900px; margin:0; color:#a8c1d5; font-size:15px; }
+.actions { display:flex; flex-wrap:wrap; gap:12px; margin:24px 0 28px; }
+.btn { display:inline-flex; align-items:center; gap:8px; padding:10px 18px; border:1px solid rgba(99,231,255,.38); border-radius:999px; background:rgba(20,45,68,.45); color:#c9f5ff; font-size:14px; }
+.btn:hover { text-decoration:none; border-color:rgba(99,231,255,.8); }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; max-width:1180px; }
+.stat { border:1px solid var(--line); background:rgba(8,18,30,.65); border-radius:14px; padding:15px 17px; }
+.stat b { display:block; font-size:21px; color:#f2fbff; letter-spacing:.02em; }
+.stat span { font-size:12px; color:var(--muted); }
+main { width:min(1560px, calc(100% - 36px)); margin:0 auto; padding:45px 0 70px; }
+section.block { margin:0 0 58px; }
+.sec-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px 22px; margin:0 0 20px; }
+h2 { margin:0; font-size:clamp(22px,3vw,34px); letter-spacing:.06em; }
+h2 small { font-size:12px; letter-spacing:.18em; color:var(--muted); font-weight:400; margin-left:12px; }
+h3 { margin:0 0 12px; font-size:17px; color:#dff6ff; letter-spacing:.04em; }
+.sub { margin:0; color:var(--muted); font-size:14px; }
+.compare-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(460px,1fr)); gap:20px; }
+.shot { margin:0; border:1px solid var(--line); border-radius:16px; background:var(--panel); overflow:hidden; }
+.shot img { width:100%; height:auto; display:block; }
+.shot figcaption { padding:12px 15px 14px; display:flex; flex-direction:column; gap:3px; }
+.shot b { font-size:14px; color:#e8f6ff; }
+.shot span { font-size:12px; color:var(--muted); }
+.note { margin:16px 0 0; color:var(--muted); font-size:13px; }
+.note strong { color:#b7d7ea; font-weight:600; }
+.stage-row { margin:0 0 34px; }
+.stage-grid { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:14px; }
+.stage-grid .shot img { aspect-ratio:16 / 9; object-fit:cover; }
+.stage-grid .shot figcaption { padding:10px 12px 12px; }
+.stage-grid .shot b { font-size:13px; }
+.stage-grid .shot span { font-size:11px; line-height:1.5; }
+.grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:20px; }
+.mobile-row { display:flex; flex-wrap:wrap; align-items:flex-start; gap:20px; margin-top:20px; }
+.mobile-row .shot { width:300px; }
+.mobile-row figcaption { padding:10px 12px 12px; }
+.copy-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; }
+.copy-card { border:1px solid var(--line); border-radius:16px; padding:20px 21px; background:linear-gradient(160deg, rgba(15,30,48,.8), rgba(7,14,24,.8)); }
+.copy-card h3 { margin:0 0 10px; }
+.copy-card p, .copy-card li { color:#a8c0d3; font-size:13px; }
+.copy-card ul { margin:0; padding-left:18px; }
+.copy-card li + li { margin-top:6px; }
+.table-wrap { margin-top:16px; border:1px solid var(--line); border-radius:16px; overflow:auto; background:var(--panel); }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th, td { padding:12px 16px; text-align:left; border-bottom:1px solid rgba(120,170,210,.1); vertical-align:top; }
+th { color:#a8c6dc; font-weight:600; background:rgba(15,30,48,.7); white-space:nowrap; }
+td:last-child { color:#e6f7ff; }
+code { font-family:"SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size:.9em; color:#bdeeff; }
+.tech-list { display:grid; gap:20px; }
+.tech-list p { margin:0 0 8px; color:#a8c0d3; font-size:13px; }
+.tech-list ul { margin:0; padding-left:18px; color:#a8c0d3; font-size:13px; }
+.tech-list li + li { margin-top:5px; }
+.split { display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr); gap:22px; align-items:start; }
+.mono { font-family:"SFMono-Regular", Consolas, "Liberation Mono", monospace; color:#bdeeff; letter-spacing:.02em; }
+footer { border-top:1px solid var(--line); padding:28px clamp(22px,5vw,76px) 48px; color:var(--muted); font-size:13px; background:#04080f; }
+footer a { color:#9edff1; }
+@media (max-width: 1180px) {
+  .stage-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .split { grid-template-columns:1fr; }
+}
+@media (max-width: 720px) {
+  .stage-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .compare-grid, .grid-2 { grid-template-columns:1fr; }
+  .hero { padding-top:42px; }
+}
+@media (max-width: 500px) {
+  .stage-grid { grid-template-columns:1fr; }
+  .mobile-row .shot { width:100%; }
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="kicker">NEON RAIN · LIGHTING &amp; RENDER PASS · 2026-12</div>
+  <h1>光影与渲染升级</h1>
+  <p class="lede">保留默认夜景和原有霓虹美术语言，新增夜晚 / 黄昏 / 白天三时段；以 PMREM IBL、4096 主光软阴影、GTAO 与参考档 Bloom 重塑层次，再以 SMAA、曝光重平衡和克制的调色保证清晰与高光克制。项目原先只有夜景，本次按确认新增最小化时段切换，默认仍为夜晚。</p>
+  <div class="actions">
+    <a class="btn" href="../../index.html">打开主场景 ↗</a>
+    <a class="btn" href="../../admin.html">打开物件管理台 ↗</a>
+    <a class="btn" href="../refinement/index.html">查看上一轮模型精修 ↗</a>
+  </div>
+  <div class="stats">
+    <div class="stat"><b>3</b><span>夜晚 / 黄昏 / 白天</span></div>
+    <div class="stat"><b>4096²</b><span>主光 PCFSoft 阴影</span></div>
+    <div class="stat"><b>0.35 / 16 / 0.85</b><span>GTAO 半径 / 采样 / 混合</span></div>
+    <div class="stat"><b>0.16 / 0.35 / 0.85</b><span>Bloom 强度 / 半径 / 阈值</span></div>
+    <div class="stat"><b>4× MSAA + SMAA</b><span>场景抗锯齿 + 最终显示抗锯齿</span></div>
+    <div class="stat"><b>43 / 43</b><span>Asset Lab 物件全部加载</span></div>
+  </div>
+</header>
+<main>
+  <section class="block" id="final">
+    <div class="sec-head"><h2>最终画面 <small>FINAL LOOK</small></h2><p class="sub">同一组固定机位：1600×900、DPR 1、HUD 隐藏；街景与俯瞰分别检查近景接触和整体层次。</p></div>
+    <div class="compare-grid">
+      <figure class="shot"><a href="final-night-street.jpg" target="_blank" rel="noopener"><img loading="lazy" src="final-night-street.jpg" alt="最终夜景街景"></a><figcaption><b>夜景 · 街景</b><span>默认时段，保留原有蓝调雨夜与霓虹反射</span></figcaption></figure>
+      <figure class="shot"><a href="final-day-street.jpg" target="_blank" rel="noopener"><img loading="lazy" src="final-day-street.jpg" alt="最终白天街景"></a><figcaption><b>白天 · 街景</b><span>阴雨白天：更亮的环境反射与更低的泛光</span></figcaption></figure>
+      <figure class="shot"><a href="final-dusk-street.jpg" target="_blank" rel="noopener"><img loading="lazy" src="final-dusk-street.jpg" alt="最终黄昏街景"></a><figcaption><b>黄昏 · 街景</b><span>暖洋红地平线、高反差长阴影与冷色补光</span></figcaption></figure>
+      <figure class="shot"><a href="final-night-aerial.jpg" target="_blank" rel="noopener"><img loading="lazy" src="final-night-aerial.jpg" alt="最终夜景俯瞰"></a><figcaption><b>夜景 · 俯瞰</b><span>屋顶、塔冠与霓虹灯箱的整体层次</span></figcaption></figure>
+      <figure class="shot"><a href="final-day-aerial.jpg" target="_blank" rel="noopener"><img loading="lazy" src="final-day-aerial.jpg" alt="最终白天俯瞰"></a><figcaption><b>白天 · 俯瞰</b><span>阴天漫射照明下仍保留灯箱和窗格细节</span></figcaption></figure>
+      <figure class="shot"><a href="final-dusk-aerial.jpg" target="_blank" rel="noopener"><img loading="lazy" src="final-dusk-aerial.jpg" alt="最终黄昏俯瞰"></a><figcaption><b>黄昏 · 俯瞰</b><span>低角度暖光与紫蓝天空的平衡</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="block" id="stages">
+    <div class="sec-head"><h2>分阶段固定机位对比 <small>STAGE BY STAGE</small></h2><p class="sub">街景机位：位置 (0.2, 2.55, 36) → 目标 (1.2, 12.2, -62)，FOV 59；每个阶段均检查夜晚与白天。点击缩略图可打开 1280×720 原图。</p></div>
+    <div class="stage-row">
+      <h3>夜晚 · 街景 <small style="font-size:11px;color:var(--muted);font-weight:400;letter-spacing:.1em;">NIGHT STREET</small></h3>
+      <div class="stage-grid">
+        <figure class="shot"><a href="stage-night-0.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-night-0.jpg" alt="阶段0夜景街景"></a><figcaption><b>阶段 0 · 时段基线</b><span>原夜景光照值 + day/dusk 天空与地面光照</span></figcaption></figure>
+        <figure class="shot"><a href="stage-night-1.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-night-1.jpg" alt="阶段1夜景街景"></a><figcaption><b>阶段 1 · IBL / 光比</b><span>PMREM 环境贴图，压低 hemi，重调主辅光</span></figcaption></figure>
+        <figure class="shot"><a href="stage-night-2.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-night-2.jpg" alt="阶段2夜景街景"></a><figcaption><b>阶段 2 · 主光软阴影</b><span>4096² PCFSoft；阴影目标移到街道中段</span></figcaption></figure>
+        <figure class="shot"><a href="stage-night-3.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-night-3.jpg" alt="阶段3夜景街景"></a><figcaption><b>阶段 3 · GTAO</b><span>0.35 / 16 / 0.85，补足接触与缝隙深度</span></figcaption></figure>
+        <figure class="shot"><a href="stage-night-4.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-night-4.jpg" alt="阶段4夜景街景"></a><figcaption><b>阶段 4 · Bloom / AA / 曝光</b><span>Bloom 0.16 / 0.35 / 0.85，SMAA，夜景曝光 1.12</span></figcaption></figure>
+      </div>
+    </div>
+    <div class="stage-row">
+      <h3>白天 · 街景 <small style="font-size:11px;color:var(--muted);font-weight:400;letter-spacing:.1em;">DAY STREET</small></h3>
+      <div class="stage-grid">
+        <figure class="shot"><a href="stage-day-0.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-day-0.jpg" alt="阶段0白天街景"></a><figcaption><b>阶段 0 · 时段基线</b><span>新增白天的曝光、雾、天空与三点光照</span></figcaption></figure>
+        <figure class="shot"><a href="stage-day-1.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-day-1.jpg" alt="阶段1白天街景"></a><figcaption><b>阶段 1 · IBL / 光比</b><span>白天环境强度 0.95；更低 hemi、更高主光</span></figcaption></figure>
+        <figure class="shot"><a href="stage-day-2.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-day-2.jpg" alt="阶段2白天街景"></a><figcaption><b>阶段 2 · 主光软阴影</b><span>同机位检查玻璃、招牌、人物与建筑投影</span></figcaption></figure>
+        <figure class="shot"><a href="stage-day-3.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-day-3.jpg" alt="阶段3白天街景"></a><figcaption><b>阶段 3 · GTAO</b><span>隐蔽透明表面，只让实体参与遮挡</span></figcaption></figure>
+        <figure class="shot"><a href="stage-day-4.jpg" target="_blank" rel="noopener"><img loading="lazy" src="stage-day-4.jpg" alt="阶段4白天街景"></a><figcaption><b>阶段 4 · Bloom / AA / 曝光</b><span>白天曝光 1.08；保留招牌高光，不糊成一片</span></figcaption></figure>
+      </div>
+    </div>
+    <p class="note">阶段截图使用本地 Tabbit 软件渲染、1600×900、DPR 1、最高画质档（4096 阴影 / GTAO 16 / SMAA）。每张对比图均隐藏 HUD、固定镜头，只保留场景本体。</p>
+  </section>
+
+  <section class="block" id="time-ui">
+    <div class="sec-head"><h2>时段切换与界面 <small>TIME OF DAY</small></h2><p class="sub">默认仍为夜晚。底部 VIEW 胶囊新增时段按钮：夜晚 → 白天 → 黄昏；键盘 T 同样可用；顶部时段标识与时钟、ARIA 标签同步。</p></div>
+    <div class="grid-2">
+      <figure class="shot"><a href="../street.jpg" target="_blank" rel="noopener"><img loading="lazy" src="../street.jpg" alt="默认夜晚主场景"></a><figcaption><b>夜晚（默认） · 1600×900</b><span>原构图、HUD 与交互保持不变</span></figcaption></figure>
+      <figure class="shot"><a href="ui-day.jpg" target="_blank" rel="noopener"><img loading="lazy" src="ui-day.jpg" alt="白天主场景 HUD"></a><figcaption><b>白天 · 1600×900</b><span>时段按钮、顶部 period、底部时钟同步</span></figcaption></figure>
+    </div>
+    <div class="mobile-row">
+      <figure class="shot"><a href="ui-mobile-day.jpg" target="_blank" rel="noopener"><img loading="lazy" src="ui-mobile-day.jpg" alt="手机白天主场景"></a><figcaption><b>手机 · 白天 · 390×844</b><span>底部胶囊包含时段按钮，无横向溢出</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="block" id="tech">
+    <div class="sec-head"><h2>技术方案 <small>IMPLEMENTATION</small></h2><p class="sub">所有环境贴图均在浏览器本地程序化生成，没有新增网络请求或外部资源。</p></div>
+    <div class="split">
+      <div class="tech-list">
+        <div class="copy-card">
+          <h3>PMREM IBL 与环境光</h3>
+          <p>为夜晚 / 黄昏 / 白天各生成一张 512×256 的线性 HDR equirect 数据纹理，再烘焙到 PMREM cubeUV；场景使用 <code>scene.environment</code> 提供 PBR 反射与柔和环境补光。可见天空仍由原程序化天空着色器绘制，新增时段调色板与闪电衰减。</p>
+          <ul>
+            <li>夜景环境光强度 0.50，白天 0.95，黄昏 0.74；</li>
+            <li>主光 / 辅光 / hemi 比例随模式重调，避免“环境一亮就整体发灰”；</li>
+            <li>程序化环境里包含霓虹灯箱 HDR 色块、天空渐变与湿地面反射。</li>
+          </ul>
+        </div>
+        <div class="copy-card">
+          <h3>主光软阴影与性能分档</h3>
+          <p>只有不透明、受光材质参与投影/接收；天空、霓虹着色器、粒子、透明玻璃与全息表面排除。主光阴影相机覆盖 ±78 的街道中段，使用 4096² PCFSoft。</p>
+          <ul>
+            <li>桌面默认 4096²，窄屏/触摸设备 2048²；</li>
+            <li>自适应低帧率回退：4096 → 2048 → 1024；</li>
+            <li>GTAO 预通道期间跳过重复阴影更新，避免每帧重建两次 4096 贴图。</li>
+          </ul>
+        </div>
+        <div class="copy-card">
+          <h3>GTAO 环境光遮蔽</h3>
+          <p>按参考档设为半径 0.35、16 采样、混合强度 0.85，放在场景渲染与 Bloom 之间。预通道隐藏天空、精灵、点线、透明和非 NormalBlending 表面，减少霓虹/全息边缘光晕。</p>
+          <ul>
+            <li>降噪默认 Poisson 16 采样 / 2 圈；</li>
+            <li>自适应低帧率回退：16 采样 → 8 采样 → 关闭；</li>
+            <li>保留街道、建筑和实体道具的接触遮挡。</li>
+          </ul>
+        </div>
+      </div>
+      <div class="tech-list">
+        <div class="copy-card">
+          <h3>Bloom、抗锯齿与色调映射</h3>
+          <ul>
+            <li>UnrealBloomPass 三时段统一为强度 0.16 / 半径 0.35 / 阈值 0.85，先于调色和输出；</li>
+            <li>EffectComposer 目标使用 4× MSAA，最终再叠加显示参考的 SMAA（OutputPass 之后），同时处理细霓虹、玻璃和轮廓边缘；</li>
+            <li>色调映射保留 ACES Filmic；实测对比了 AgX 与 Neutral，前者更平、后者更饱和，最终为了延续原夜景的对比和霓虹色感仍选择 ACES，并通过曝光与低强度 Bloom 重新平衡高光。</li>
+          </ul>
+        </div>
+        <div class="copy-card">
+          <h3>曝光与调色</h3>
+          <ul>
+            <li>曝光：夜晚 1.12、白天 1.08、黄昏 1.06；</li>
+            <li>色散 0.0010、颗粒 0.026、暗角 0.30，较原值更克制；</li>
+            <li>保留冷色阴影与轻微蓝色暗部抬升，避免 GTAO 后暗部死黑。</li>
+          </ul>
+        </div>
+        <div class="copy-card">
+          <h3>相机与对比环境</h3>
+          <ul>
+            <li>街景：(0.2, 2.55, 36) → (1.2, 12.2, -62)，FOV 59；</li>
+            <li>俯瞰：(-42, 60, 48) → (2, 17, -72)，FOV 59；</li>
+            <li>1600×900、DPR 1，对比图隐藏 HUD；Tabbit 软件 WebGL 环境。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <h3 style="margin-top:30px;">时段光照参数</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>时段</th><th>曝光</th><th>PMREM 环境强度</th><th>Hemi</th><th>主光</th><th>辅光</th><th>点光倍数</th></tr></thead>
+        <tbody>
+          <tr><td>夜晚</td><td>1.12</td><td>0.50</td><td>0.62</td><td>1.12</td><td>0.36</td><td>0.90</td></tr>
+          <tr><td>黄昏</td><td>1.06</td><td>0.74</td><td>0.45</td><td>1.30</td><td>0.24</td><td>0.78</td></tr>
+          <tr><td>白天</td><td>1.08</td><td>0.95</td><td>0.36</td><td>1.85</td><td>0.20</td><td>0.55</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">光照强度为项目内相对值；夜晚数值在阶段 1 后保持克制，以保留原霓虹夜色的对比关系。Bloom 参数三时段一致，均为 0.16 / 0.35 / 0.85。</p>
+  </section>
+
+  <section class="block" id="validation">
+    <div class="sec-head"><h2>验证记录 <small>VALIDATION</small></h2><p class="sub">本地回归：主场景交互与响应式、Asset Lab、控制台、构建以及逐阶段性能采集。</p></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>检查项</th><th>结果</th></tr></thead>
+        <tbody>
+          <tr><td>时段按钮与键盘 T</td><td>夜晚 → 白天 → 黄昏 → 夜晚；按钮 data-mode、标签、ARIA、标题、顶部 period 与底部时钟全部同步。</td></tr>
+          <tr><td>桌面 1600×900 / 手机 390×844</td><td>布局无横向溢出；手机底部胶囊仍包含时段按钮；手机时段切换已截图。</td></tr>
+          <tr><td>Asset Lab 回归</td><td>同一会话逐件切换 43/43 件物体，全部加载成功；控制台 0 错误。</td></tr>
+          <tr><td>主场景控制台</td><td>0 errors（桌面与手机加载、时段切换、视角预设、说明面板开关）。</td></tr>
+          <tr><td>构建</td><td><code>npm run build</code> 成功，<code>dist/app.js</code> 与 <code>dist/admin.js</code> 已更新。</td></tr>
+          <tr><td>自适应画质</td><td>低帧率下：阴影 4096 → 2048 → 1024；GTAO 16 → 8 → 关闭；SMAA 开 → 开 → 关；像素比最终降至 0.82。</td></tr>
+          <tr><td>最低画质档手动验证</td><td>阴影 1024、GTAO / SMAA 关闭、像素比 0.82；同软件环境下合成器帧耗时中位数约 49 ms，画面正常且 0 报错。</td></tr>
+          <tr><td>固定机位对比</td><td>5 个阶段 × 夜晚/白天 × 1600×900 均已采集；街景为默认街景机位，俯瞰检查整体层次。</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 style="margin-top:30px;">软件渲染阶段耗时</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>阶段</th><th>新增 / 调整</th><th>合成器帧耗时均值（ms）</th></tr></thead>
+        <tbody>
+          <tr><td>阶段 0</td><td>三时段基础设施与光照基线</td><td>51.1</td></tr>
+          <tr><td>阶段 1</td><td>PMREM IBL 与主辅光比例</td><td>62.4</td></tr>
+          <tr><td>阶段 2</td><td>4096 主光软阴影</td><td>89.6</td></tr>
+          <tr><td>阶段 3</td><td>GTAO</td><td>91.4</td></tr>
+          <tr><td>阶段 4</td><td>Bloom / SMAA / 曝光 / 调色</td><td>98.5</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note">测量环境：本地 Tabbit 软件渲染（WebKit WebGL），1600×900，DPR 1；每阶段取夜晚 / 黄昏 / 白天 × 街景 / 俯瞰 6 组 <code>composer.render</code> 中位数再平均；最高画质档包含 4096 阴影、GTAO 16 采样与 SMAA。软件渲染波动较大，这些数字只用于同一环境下的相对趋势，不代表独立显卡上的帧率；页面会在帧率持续偏低时自动降档。GTAO/阴影 hook 已通过分档测试验证。</p>
+  </section>
+
+  <section class="block" id="notes">
+    <div class="sec-head"><h2>取舍与继续调整 <small>NOTES</small></h2><p class="sub">这套设置优先保证固定机位画面的层次、清晰度和氛围；遇到低端设备由分档接管。</p></div>
+    <div class="copy-grid">
+      <article class="copy-card"><h3>为什么保留 ACES</h3><p>AgX 更柔和但夜景显得偏平，Neutral 更鲜亮但会改变原有的深蓝—洋红灯牌关系。保留 ACES 后，通过降低 Bloom 与重新平衡曝光来留出高光细节，与原美术风格最一致。</p></article>
+      <article class="copy-card"><h3>为什么是 4× MSAA + SMAA</h3><p>4× MSAA 负责几何边缘，最终显示的 SMAA 负责细霓虹、透明边缘和轮廓。没有把 composer 的 MSAA 拉到 8×，以避免所有全屏后期目标一起承担更高的多采样成本；低帧率档会关闭 SMAA。</p></article>
+      <article class="copy-card"><h3>性能与画质</h3><p>4096 阴影、16 采样 GTAO 与 SMAA 是高成本选项，软件渲染环境下耗时明显上升；因此在持续低帧率时按阴影、GTAO、SMAA、像素比依次降档。真实显卡上的最终观感与帧时间建议在目标设备上复测。</p></article>
+      <article class="copy-card"><h3>代码入口</h3><p>环境贴图：<code>src/environment.js</code>；时段与光比：<code>src/lighting.js</code>；阴影：<code>src/shadows.js</code>；GTAO：<code>src/post.js</code>；渲染链路与自适应：<code>src/main.js</code>；天空调色板：<code>src/sky.js</code>。</p></article>
+    </div>
+    <p class="note"><strong>说明：</strong>项目最初没有时段系统；本次在确认“新增最小化昼夜切换”后，先补齐夜晚 / 黄昏 / 白天的天空、雾、曝光、环境与光比，再做 IBL、阴影、GTAO 和后处理升级。默认夜景的构图、雨、霓虹与交互保留。</p>
+  </section>
+</main>
+<footer>
+  <p><a href="../../index.html">返回主场景</a> · <a href="../../admin.html">物件管理台</a> · <a href="../refinement/index.html">上一轮模型精修对比</a> · <a href="../../README.md">README</a></p>
+  <p>霓虹雨夜 NEON RAIN · 程序化 Three.js 场景 · 固定机位对比图均为项目截图。</p>
+</footer>
+</body>
+</html>

@@ -433,6 +433,67 @@ button:focus-visible {
   box-shadow: inset 0 0 0 1px rgba(127, 232, 255, 0.32), 0 0 20px rgba(71, 215, 255, 0.14);
 }
 
+.presets-divider {
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: rgba(143, 221, 255, 0.18);
+}
+
+.time-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  color: rgba(213, 236, 255, 0.62);
+  font-family: var(--font-cn);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
+}
+
+.time-btn[data-mode="day"] {
+  color: rgba(255, 228, 186, 0.86);
+}
+
+.time-btn[data-mode="dusk"] {
+  color: rgba(255, 192, 218, 0.86);
+}
+
+.time-btn:hover {
+  color: #fff;
+  background: rgba(93, 217, 255, 0.08);
+}
+
+.time-btn:focus-visible {
+  outline: 2px solid rgba(127, 232, 255, 0.85);
+  outline-offset: 3px;
+}
+
+.time-glyph {
+  display: grid;
+  width: 15px;
+  height: 15px;
+  place-items: center;
+}
+
+.time-glyph svg {
+  display: none;
+  width: 15px;
+  height: 15px;
+}
+
+.time-btn[data-mode="night"] .glyph-night,
+.time-btn[data-mode="day"] .glyph-day,
+.time-btn[data-mode="dusk"] .glyph-dusk {
+  display: block;
+}
+
 .view-tag {
   position: absolute;
   top: 98px;
@@ -959,6 +1020,16 @@ body.is-ready #loading {
 
   .preset-btn {
     padding: 7px 18px;
+    font-size: 11.5px;
+  }
+
+  .presets-divider {
+    margin: 0 2px;
+  }
+
+  .time-btn {
+    gap: 5px;
+    padding: 7px 10px;
     font-size: 11.5px;
   }
 
