@@ -1,6 +1,6 @@
 # 霓虹雨夜 NEON RAIN
 
-用 Three.js 实时搭建的赛博朋克雨夜城市，灵感来自参考图里的雨夜街道、悬浮鲸鱼、霓虹招牌、磁浮列车和骑手。
+用 Three.js 实时搭建的赛博朋克雨夜城市，可在夜晚、黄昏与白天之间切换；灵感来自参考图里的雨夜街道、悬浮鲸鱼、霓虹招牌、磁浮列车和骑手。
 
 所有建筑、招牌、贴图、人物、载具、雨雾都由代码在浏览器里即时生成，项目没有外部模型、贴图或网络依赖。
 
@@ -32,6 +32,7 @@ npm run build        # 重新生成 dist/app.js + dist/admin.js（压缩版）
 | 滚轮 / 双指捏合 | 推近、拉远 |
 | 右键拖拽 / 双指拖动 | 平移视点 |
 | 右下角 `街景 / 天际线 / 俯瞰` | 平滑切换三个预设机位 |
+| 右下角时段按钮 / `T` | 在 `夜晚 → 白天 → 黄昏` 之间切换；默认仍为夜晚 |
 | `R` | 回到初始街景 |
 | 右上角立方体图标 | 打开物件管理台（Asset Lab） |
 | 右上角其余按钮 | 重置视角、进入全屏、查看场景说明 |
@@ -75,6 +76,19 @@ npm run build        # 重新生成 dist/app.js + dist/admin.js（压缩版）
 
 对比图库还包含 43 件物体逐件「精修前 / 精修后」图片、空间诊断机位和手机竖屏对比，可以直接打开 [preview/refinement/index.html](preview/refinement/index.html) 浏览。
 
+## 光影与渲染升级（2026-12）
+
+项目最初只有夜景。本次按确认新增夜晚 / 黄昏 / 白天三时段（默认仍是夜晚），并在保留原构图的条件下完成主场景的光影与渲染升级。完整固定机位阶段对比、光比参数和验证记录见 [preview/lighting-upgrade/index.html](preview/lighting-upgrade/index.html)。
+
+![光影升级后的夜景](preview/lighting-upgrade/final-night-street.jpg)
+
+- **时段系统**：天空调色板、雾、曝光、环境光、hemi / 主光 / 辅光、霓虹点光和闪电强度按模式联动；底部 VIEW 胶囊新增时段按钮，`T` 键同样可用，顶部 period 与底部时钟同步。
+- **PMREM IBL**：夜晚 / 黄昏 / 白天各生成一张 512×256 线性 HDR equirect 数据纹理，本地烘焙为 PMREM cubeUV 环境贴图，提供 PBR 反射与柔和补光；没有新增外部资源或网络请求。
+- **主光软阴影**：主光阴影相机覆盖街道中段 ±78，提高至 4096×4096 PCFSoft；只让不透明、受光材质投影，排除天空、透明玻璃、霓虹着色器、粒子与全息表面。
+- **GTAO**：半径 0.35、16 采样、混合强度 0.85，放在场景渲染与 Bloom 之间；预通道跳过透明 / Shader / 精灵 / 天空，只让实体参与遮挡。
+- **Bloom / AA / 色调**：Bloom 统一为强度 0.16 / 半径 0.35 / 阈值 0.85；在 4× MSAA 的场景目标之后叠加显示参考的 SMAA；继续使用 ACES Filmic，曝光重平衡为夜晚 1.12 / 白天 1.08 / 黄昏 1.06，并收敛色散、颗粒与暗角。AgX / Neutral 也做过对比，但会改变原霓虹色彩关系，最终保留 ACES。
+- **性能自适应**：桌面最高档 4096 阴影、GTAO 16 采样、SMAA；窄屏 / 触摸设备初始 2048 阴影。帧率持续偏低时自动分两级降档，逐步降低阴影、GTAO、SMAA 与像素比，避免低端设备长时间卡在最高档。软件渲染的阶段耗时、固定机位截图与 43/43 回归记录均在图库页。
+
 ## 场景里有什么
 
 - **主塔**：三层退台加天线，正立面挂满大幅霓虹牌，青色结构灯带勾出塔身轮廓；塔冠新增检修走道、栏杆、附属天线和航空警示灯。
@@ -86,7 +100,7 @@ npm run build        # 重新生成 dist/app.js + dist/admin.js（压缩版）
 - **骑手**：送货车、尾灯、转向灯、车牌、排气管、后视镜、风挡、头盔灯带和外卖箱；新增护具、头盔通风口、手套、靴底以及货箱与轮组的机械细节，有轻微怠速起伏。
 - **行人与伞**：透明雨伞、长外套、背包、发光饰条；新增面部遮挡、耳机、手套、雨靴、雨衣领口和实体伞骨/握把；有人横穿路口，有人沿人行道走动，也有人在灯下驻足。
 - **飞行器**：带机翼、引擎、光晕、航行灯和光轨的小型飞行器从楼群上方掠过。
-- **天气与灯光**：GPU 雨丝、雨雾、蒸汽井口、地面光池、HUD、HDR Bloom、色散、暗角与动态胶片颗粒。
+- **天气与灯光**：GPU 雨丝、雨雾、蒸汽井口、地面光池、时段切换、PMREM 环境反射、主光软阴影、GTAO、HDR Bloom、SMAA、色散、暗角与动态胶片颗粒。
 
 ## 画面预览
 
@@ -98,17 +112,20 @@ npm run build        # 重新生成 dist/app.js + dist/admin.js（压缩版）
   <img src="preview/mobile.jpg" alt="手机竖屏效果" width="300" />
 </p>
 
+更多时段、固定机位阶段对比和参数验证见 [preview/lighting-upgrade/index.html](preview/lighting-upgrade/index.html)。
+
 ## 技术实现
 
-- **渲染**：Three.js 0.169 / WebGL 2，ACES Filmic 色调映射，EffectComposer 后期链路（RenderPass → UnrealBloomPass → 自定义调色/色散/颗粒 → OutputPass）。
-- **反射**：`Reflector` 渲染到 768×384 半精度 HDR 目标，路面着色器通过投影矩阵采样，并以半速刷新镜像以节省帧时间。
+- **渲染**：Three.js 0.169 / WebGL 2，ACES Filmic 色调映射；EffectComposer 链路为 RenderPass → GTAO → UnrealBloomPass（0.16 / 0.35 / 0.85）→ 自定义调色/色散/颗粒 → OutputPass → SMAA，场景渲染目标使用 4× MSAA。
+- **光照**：程序化天空调色板与 PMREM 环境贴图按夜晚 / 黄昏 / 白天切换；主光、辅光、hemi、霓虹点光和环境强度在 `src/lighting.js` 内按模式配置，`src/environment.js` 负责本地 HDR 环境烘焙。
+- **反射**：PBR 材质同时接收 PMREM 环境反射和实时平面镜像；`Reflector` 渲染到 768×384 半精度 HDR 目标，路面着色器通过投影矩阵采样，并以半速刷新镜像以节省帧时间。
 - **程序化贴图**：全部由 Canvas 2D 生成，包括窗格、多种灯牌版式、店面、自动售货机、列车窗、外卖箱、路牌、湿路面铺装等。
 - **几何**：建筑生成时把窗格按开间/层数写进 UV；鲸鱼身体由参数曲面直接生成顶点；路缘、栏杆、灯带、桥体等使用合并几何。
 - **动画**：`Clock` 驱动统一更新器；招牌、雨、蒸汽、鲸鱼、列车、飞行器、骑手、风挡和行人各有独立动画。
-- **性能**：主场景约 1,282 个网格对象、76.3 万三角面；建筑、招牌和街具的静态细节仍在构建时按材质合并（直接渲染约 772 次 draw call）。无关细节放在反射层之外；HDR 镜像半速刷新；帧率持续偏低时自动分两级降低像素比。
+- **性能**：主场景约 1,282 个网格对象、76.3 万三角面；建筑、招牌和街具的静态细节仍在构建时按材质合并。无关细节放在反射层之外；HDR 镜像半速刷新。帧率持续偏低时自动分两级降档：第一档把主光阴影降到 2048、GTAO 降到 8 采样；第二档把阴影降到 1024、关闭 GTAO 与 SMAA，并把像素比降到 0.82。桌面最高档使用 4096 阴影、GTAO 16 采样与 SMAA；窄屏 / 触摸设备初始使用 2048 阴影。
 - **响应式**：竖屏使用更远的初始机位和更大的视场角；窄屏隐藏次要 HUD，保留旋转、缩放、视角切换和说明。
 
-本次精修显著增加了几何细节（主场景三角面约为 v1.0.0 基线的 4.3 倍）。在本地 Tabbit 软件渲染、1600×900、DPR 1、直接调用 `renderer.render` 的回归测试中，单帧耗时由基线的约 25.5 ms 增至约 35.3 ms；该数据只用于同环境前后对比，不代表独立显卡上的实时帧率。页面仍保留了像素比动态降级；对细节和速度的取舍可在 `src/` 的工厂函数中继续调整。
+模型精修阶段显著增加了几何细节（主场景三角面约为 v1.0.0 基线的 4.3 倍）。当时在本地 Tabbit 软件渲染、1600×900、DPR 1、直接调用 `renderer.render` 的回归测试中，单帧耗时由基线的约 25.5 ms 增至约 35.3 ms；那是模型精修阶段的同环境记录。后续光影升级加入了 4096 主光阴影、GTAO、SMAA 等完整渲染链路，当前软件渲染耗时与分阶段数据统一记录在 [preview/lighting-upgrade/index.html](preview/lighting-upgrade/index.html)；该数据只用于同环境对比，不代表独立显卡上的实时帧率。页面仍保留性能自适应降档；对细节和速度的取舍可在 `src/` 的工厂函数与 `src/lighting.js` 中继续调整。
 
 ## 目录结构
 
@@ -123,6 +140,10 @@ neon-rain-city/
 │  └─ admin.js         物件管理台构建脚本（已包含 three.js）
 ├─ src/
 │  ├─ main.js          渲染器、相机、OrbitControls、后期、界面逻辑
+│  ├─ lighting.js      夜晚/黄昏/白天光照预设与切换控制
+│  ├─ environment.js   程序化 HDR equirect 与 PMREM 环境贴图
+│  ├─ shadows.js       主光 4096 PCFSoft 阴影与分档
+│  ├─ post.js          GTAO 通道、遮挡过滤与阴影更新抑制
 │  ├─ assetLibrary.js  43 件物体的目录与共享工厂包装
 │  ├─ admin.js         物件管理台交互、搜索、属性、键盘与帧循环
 │  ├─ adminStudio.js   干净背景、灯光、玻璃展示盒与相机
@@ -136,7 +157,8 @@ neon-rain-city/
 │  ├─ merge.js         静态网格按材质合并工具
 │  └─ ...
 ├─ preview/            页面截图
-│  └─ refinement/      本次精修前后对比图库（index.html + 43 件单品对比）
+│  ├─ refinement/      上一轮模型精修前后对比图库（index.html + 43 件单品对比）
+│  └─ lighting-upgrade/ 光影与渲染升级图库（最终画面、阶段对比、参数与验证）
 ├─ build.mjs           esbuild 构建脚本（两个入口）
 ├─ dev.mjs             监听源码 + 启动本地服务
 ├─ server.mjs          极简静态服务器（/ 与 /admin）
@@ -149,7 +171,7 @@ neon-rain-city/
 - **改品牌与配色**：`src/textures.js` 的 `PALETTES`、`VERTICAL_WORDS`、`WIDE_WORDS`、`SHOP_NAMES`。
 - **调整城市布局**：`src/city.js` 的 `PRIMARY`（沿街主楼）、`buildMainTower`（主塔）和 `buildBackground`（远近背景楼群）。
 - **调整鲸鱼**：`src/transit.js` 的 `buildWhale`，包括位置、缩放、着色器和动画频率。
-- **调整灯光/氛围**：`src/sky.js`、`src/city.js` 的 `hazeDefs`、`src/main.js` 的 `toneMappingExposure` 与 `UnrealBloomPass` 参数。
+- **调整灯光/氛围**：时段曝光、环境强度、hemi / 主光 / 辅光 / 点光比例和 Bloom 在 `src/lighting.js`；天空时段调色板在 `src/sky.js`；HDR 环境内容在 `src/environment.js`；阴影在 `src/shadows.js`；GTAO 与遮挡过滤在 `src/post.js`。`src/city.js` 的 `hazeDefs` 仍控制街道雾景。
 - **往物件管理台加一件东西**：在 `src/assetLibrary.js` 里注册一个条目，填好 `id / name / en / category / description / source / factory / create`，如果它需要翻转、朝向或特殊动画，再加 `orientY` / `animate`。管理台会自动把它放进物件库、搜索和属性面板。
 - **调整玻璃展示盒 / 展台**：`src/adminStudio.js` 的 `buildCase`（玻璃、框架、灯带）、`updateFloorAndLights`（灯光和地面光）和 `computeFitView`（不同屏宽下的自动取景）。
 - 修改源码后运行 `npm run build`，会同时更新 `dist/app.js` 与 `dist/admin.js`，刷新页面即可。
