@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { clamp, updateSignMaterials, updaters } from './core.js';
 import { createSky } from './sky.js';
 import { buildCity } from './city.js';
@@ -85,9 +86,9 @@ const GRADE_SHADER = {
     tDiffuse: { value: null },
     uTime: { value: 0 },
     uResolution: { value: new THREE.Vector2(1, 1) },
-    uAberration: { value: 0.0015 },
-    uGrain: { value: 0.032 },
-    uVignette: { value: 0.35 },
+    uAberration: { value: 0.001 },
+    uGrain: { value: 0.026 },
+    uVignette: { value: 0.3 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -220,7 +221,7 @@ async function init() {
   controls.maxPolarAngle = Math.PI * 0.57;
   controls.update();
 
-  // Post-processing: HDR scene -> bloom -> cinematic grade -> ACES output
+  // Post-processing: HDR scene -> GTAO -> bloom -> cinematic grade -> ACES output -> SMAA
   const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
     type: THREE.HalfFloatType,
     samples: 4,
@@ -239,6 +240,11 @@ async function init() {
   gradePass.uniforms.uResolution.value.set(width * pixelRatio, height * pixelRatio);
   composer.addPass(gradePass);
   composer.addPass(new OutputPass());
+  // Display-referred SMAA after ACES/OutputPass: it cleans up thin neon,
+  // glass and silhouette edges in the final sRGB image without softening the
+  // linear-grade stage. Adaptive quality disables it at the lowest tier.
+  const smaaPass = new SMAAPass(width, height);
+  composer.addPass(smaaPass);
 
   // ---- build the world in visible stages so the loader can breathe ----
   setLoader('IGNITING SKY DOME', 10);
@@ -475,7 +481,8 @@ async function init() {
     }
 
     requestAnimationFrame(render);
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const rawDelta = clock.getDelta();
+    const dt = Math.min(rawDelta, 0.05);
     elapsed += dt;
 
     if (activeTween) {
@@ -507,12 +514,13 @@ async function init() {
 
     composer.render(dt);
 
-    // Gentle adaptive resolution if the machine is genuinely struggling.
+    // Gentle adaptive quality if the machine is genuinely struggling:
+    // pixel ratio + shadow map + GTAO + SMAA share the same two-step fallback.
     // Long frame gaps mean the tab was throttled/backgrounded, not that the
     // GPU is slow, so those samples are discarded.
-    if (dt < 0.12) {
+    if (rawDelta < 0.12) {
       fpsFrames++;
-      fpsAccum += dt;
+      fpsAccum += rawDelta;
     } else {
       fpsFrames = 0;
       fpsAccum = 0;
@@ -524,6 +532,7 @@ async function init() {
         currentPixelRatio = qualityLevel === 1 ? Math.min(currentPixelRatio, 1) : 0.82;
         shadowSetup.setQuality(qualityLevel);
         gtaoPass.setQuality(qualityLevel);
+        smaaPass.enabled = qualityLevel < 2;
         renderer.setPixelRatio(currentPixelRatio);
         composer.setPixelRatio(currentPixelRatio);
         composer.setSize(STAGE.clientWidth || window.innerWidth, STAGE.clientHeight || window.innerHeight);
@@ -562,6 +571,7 @@ async function init() {
     timeOfDay,
     shadows: shadowSetup,
     gtaoPass,
+    smaaPass,
     ambientOcclusion: {
       radius: gtaoPass.gtaoMaterial.uniforms.radius.value,
       samples: gtaoPass.gtaoMaterial.defines.SAMPLES,

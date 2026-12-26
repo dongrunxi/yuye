@@ -19,7 +19,7 @@ export const TIME_MODES = {
     period: 'NIGHT CITY',
     clock: '23:48',
     skyMode: 0,
-    exposure: 0.98,
+    exposure: 1.12,
     clearColor: 0x03060e,
     fogColor: 0x07122a,
     fogDensity: 0.0043,
@@ -28,7 +28,7 @@ export const TIME_MODES = {
     key: { color: 0x4d74ff, intensity: 1.12, position: [-40, 90, 50] },
     fill: { color: 0xff4fae, intensity: 0.36, position: [60, 40, -40] },
     pointScale: 0.9,
-    bloom: { strength: 0.4, radius: 0.56, threshold: 0.74 },
+    bloom: { strength: 0.16, radius: 0.35, threshold: 0.85 },
   },
   day: {
     id: 'day',
@@ -36,7 +36,7 @@ export const TIME_MODES = {
     period: 'DAY CITY',
     clock: '11:20',
     skyMode: 2,
-    exposure: 1.1,
+    exposure: 1.08,
     clearColor: 0x6d7e8d,
     fogColor: 0x7a8b9c,
     fogDensity: 0.0026,
@@ -45,7 +45,7 @@ export const TIME_MODES = {
     key: { color: 0xfff0da, intensity: 1.85, position: [-40, 90, 50] },
     fill: { color: 0x8bb4d4, intensity: 0.2, position: [60, 40, -40] },
     pointScale: 0.55,
-    bloom: { strength: 0.18, radius: 0.42, threshold: 0.86 },
+    bloom: { strength: 0.16, radius: 0.35, threshold: 0.85 },
   },
   dusk: {
     id: 'dusk',
@@ -53,7 +53,7 @@ export const TIME_MODES = {
     period: 'DUSK CITY',
     clock: '18:42',
     skyMode: 1,
-    exposure: 1.02,
+    exposure: 1.06,
     clearColor: 0x1a1421,
     fogColor: 0x3b2b3b,
     fogDensity: 0.0034,
@@ -62,7 +62,7 @@ export const TIME_MODES = {
     key: { color: 0xffa36b, intensity: 1.3, position: [-55, 65, 30] },
     fill: { color: 0x6c7dff, intensity: 0.24, position: [60, 40, -40] },
     pointScale: 0.78,
-    bloom: { strength: 0.28, radius: 0.52, threshold: 0.82 },
+    bloom: { strength: 0.16, radius: 0.35, threshold: 0.85 },
   },
 };
 
