@@ -714,6 +714,30 @@ export function createNotebookTexture() {
   ctx.lineTo(277, 198);
   ctx.stroke();
 
+  // Assignment 5 is the one page that leaves the sketchbook: clicking the
+  // notebook opens the portfolio in a new tab. Keep the note in the sketch's
+  // existing red-pencil / blueprint language so it still belongs on the desk.
+  ctx.fillStyle = 'rgba(255, 87, 68, 0.1)';
+  ctx.fillRect(34, 332, 318, 134);
+  ctx.strokeStyle = 'rgba(158, 45, 31, 0.82)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(34, 332, 318, 134);
+  ctx.fillStyle = 'rgba(151, 40, 27, 0.96)';
+  ctx.font = `700 40px ${FONT_SERIF}`;
+  ctx.fillText('ASSIGNMENT 5', 50, 380);
+  ctx.fillStyle = 'rgba(42, 50, 52, 0.88)';
+  ctx.font = `700 20px ${FONT_MONO}`;
+  ctx.fillText('OPEN PORTFOLIO ↗', 50, 413);
+  ctx.strokeStyle = 'rgba(151, 40, 27, 0.72)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(50, 426);
+  ctx.lineTo(196, 426);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(70, 78, 78, 0.72)';
+  ctx.font = `11px ${FONT_MONO}`;
+  ctx.fillText('DONGRUNXI.GITHUB.IO/ASSIGNMENT5', 50, 448);
+
   // Pencil / ink stains.
   const rng = createRng(44);
   for (let i = 0; i < 400; i++) {

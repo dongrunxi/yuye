@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createRng, onUpdate, setObjectBetween } from './core.js';
+import { createGlowSprite, createRng, onUpdate, setObjectBetween } from './core.js';
 import { mergeStaticMeshes } from './merge.js';
 import {
   createWalnutMaps,
@@ -26,6 +26,7 @@ import {
 export const TERRARIUM = Object.freeze({
   outerLayer: 0,
   roomLayer: 2,
+  assignmentUrl: 'https://dongrunxi.github.io/assignment5/',
   tank: {
     innerX: 236,
     innerZMin: -412,
@@ -78,6 +79,13 @@ export const ROOM_LIGHT_MODES = {
     lampEmissive: 1.0,
   },
 };
+
+// The practical's default state follows the time mode, but once the visitor
+// toggles it we keep that explicit choice across night/day/dusk.
+const LAMP_AUTO_ON_THRESHOLD = 100000;
+const LAMP_MANUAL_INTENSITY = 3200000;
+const LAMP_MANUAL_EMISSIVE = 1.0;
+const INTERACTION_RGB = [0x2bd4ff, 0xff3fc8, 0xffb14a, 0x7dff9c, 0xffffff];
 
 function std(options = {}) {
   return new THREE.MeshStandardMaterial({ fog: false, ...options });
@@ -142,7 +150,23 @@ export function buildTerrarium({ scene, sky }) {
   const lightRig = new THREE.Group();
   lightRig.name = 'terrarium-lights';
 
-  const current = { mode: 'night', presentation: 'city' };
+  const current = {
+    mode: 'night',
+    presentation: 'city',
+    lampOverride: null, // null = follow the time mode, true/false = explicit switch
+    monitorOn: true,
+    mugSteam: false,
+    rgbIndex: 0,
+    leafSway: 0.8, // idle sway in mm; clicking the plant sends a damped impulse
+  };
+
+  // Shared uniforms for the plant's vertex-shader breeze. The leaves keep their
+  // existing merged geometry; only the silhouette moves, by a few millimetres.
+  const leafSwayUniforms = {
+    uLeafSway: { value: current.leafSway },
+    uLeafSwayTime: { value: 0 },
+    uLeafSwayBase: { value: TERRARIUM.desk.topY + 86 },
+  };
 
   /* ---------------------------------------------------------------- *
    *  Procedural material palette
@@ -397,6 +421,34 @@ export function buildTerrarium({ scene, sky }) {
       clearcoatRoughness: 0.025,
     }),
   };
+
+  // A tiny procedural breeze, applied in the vertex stage so the merged plant
+  // geometry stays untouched. The base of each blade/stem is stable; only the
+  // upper parts move. Leaves and stems share the same uniforms, which keeps the
+  // silhouette coherent when the plant is clicked.
+  const addPlantSway = (material, key, gain) => {
+    const gainLiteral = Number(gain).toFixed(2);
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uLeafSway = leafSwayUniforms.uLeafSway;
+      shader.uniforms.uLeafSwayTime = leafSwayUniforms.uLeafSwayTime;
+      shader.uniforms.uLeafSwayBase = leafSwayUniforms.uLeafSwayBase;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float uLeafSway;\nuniform float uLeafSwayTime;\nuniform float uLeafSwayBase;',
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          float leafSwayHeight = clamp((position.y - uLeafSwayBase) / 92.0, 0.0, 1.0);
+          transformed.x += sin(uLeafSwayTime * 2.25 + position.z * 0.026 + position.y * 0.012) * leafSwayHeight * uLeafSway * ${gainLiteral};
+          transformed.z += cos(uLeafSwayTime * 1.72 + position.x * 0.022) * leafSwayHeight * uLeafSway * 0.62 * ${gainLiteral};`,
+        );
+    };
+    material.customProgramCacheKey = () => key;
+  };
+  addPlantSway(mat.leaf, 'neon-rain-terrarium-leaf-sway', 1.0);
+  addPlantSway(mat.stem, 'neon-rain-terrarium-stem-sway', 0.86);
 
   /* ---------------------------------------------------------------- *
    *  The glass habitat
@@ -872,6 +924,25 @@ export function buildTerrarium({ scene, sky }) {
   });
   handle.scale.set(1, 1.05, 1);
 
+  // Small additive wisps above the mug. They are only visible after the mug is
+  // clicked and are parented to the room so the street cameras never see them.
+  const mugSteam = new THREE.Group();
+  mugSteam.name = 'mug-steam';
+  mugSteam.visible = false;
+  room.add(mugSteam);
+  const mugSteamBaseY = matCfg.topY + 96;
+  const mugSteamSprites = [];
+  for (let i = 0; i < 5; i++) {
+    const sprite = createGlowSprite(0xd3e3ef, 34, 0.0, { renderOrder: 4 });
+    sprite.position.set(650, mugSteamBaseY, 235);
+    sprite.userData.phase = i / 5;
+    sprite.userData.lateral = 0.55 + i * 0.23;
+    sprite.userData.speed = 0.23 + i * 0.017;
+    sprite.material.opacity = 0;
+    mugSteam.add(sprite);
+    mugSteamSprites.push(sprite);
+  }
+
   /* ---------------------------------------------------------------- *
    *  Open sketchbook
    * ---------------------------------------------------------------- */
@@ -963,6 +1034,21 @@ export function buildTerrarium({ scene, sky }) {
   outerSky.layers.set(TERRARIUM.outerLayer);
   room.add(outerSky);
 
+  // The objects are merged for draw-call efficiency below, so sample their
+  // bounds first and use invisible, raycastable boxes for hover/click picking.
+  room.updateWorldMatrix(true, true);
+  const interactionBoxes = [
+    ['monitor', monitor],
+    ['keyboard', keyboard],
+    ['lamp', lamp],
+    ['mug', mug],
+    ['notebook', notebook],
+    ['plant', plant],
+  ].map(([id, object]) => ({
+    id,
+    box: new THREE.Box3().setFromObject(object).expandByScalar(8),
+  }));
+
   /* ---------------------------------------------------------------- *
    *  Lights
    * ---------------------------------------------------------------- */
@@ -1001,6 +1087,30 @@ export function buildTerrarium({ scene, sky }) {
   // window rain and the shared outer sky are automatically left untouched.
   const roomMergeStats = mergeStaticMeshes(room, { name: 'terrarium-static' });
 
+  // Invisible pick volumes, added after the merge so they never affect the
+  // merged draw-call budget. Raycasting works on hidden meshes; the renderer
+  // skips them, and the layer traversal below still marks them as room-only.
+  const interactionDim = new THREE.Vector3();
+  const interactionCenter = new THREE.Vector3();
+  const interactionMaterial = new THREE.MeshBasicMaterial({ visible: false });
+  const interactionTargets = [];
+  for (const { id, box } of interactionBoxes) {
+    box.getSize(interactionDim);
+    box.getCenter(interactionCenter);
+    const proxy = new THREE.Mesh(
+      new THREE.BoxGeometry(interactionDim.x, interactionDim.y, interactionDim.z),
+      interactionMaterial,
+    );
+    proxy.name = `hit-${id}`;
+    proxy.position.copy(interactionCenter);
+    proxy.visible = false;
+    proxy.userData.interaction = id;
+    proxy.userData.noKeyShadow = true;
+    proxy.updateMatrixWorld(true);
+    room.add(proxy);
+    interactionTargets.push(proxy);
+  }
+
   room.traverse((object) => {
     if (object.isMesh || object.isPoints || object.isSprite || object.isLine) {
       object.layers.set(TERRARIUM.roomLayer);
@@ -1011,19 +1121,49 @@ export function buildTerrarium({ scene, sky }) {
 
   scene.add(room, lightRig);
 
+  function isLampEffectivelyOn() {
+    const mode = ROOM_LIGHT_MODES[current.mode] || ROOM_LIGHT_MODES.night;
+    if (current.lampOverride !== null) return current.lampOverride;
+    return mode.lamp.intensity > LAMP_AUTO_ON_THRESHOLD;
+  }
+
+  function applyKeyboardRgb() {
+    rgbStrip.color.setHex(INTERACTION_RGB[current.rgbIndex] || INTERACTION_RGB[0]);
+  }
+
   function applyRoomLights() {
     const mode = ROOM_LIGHT_MODES[current.mode] || ROOM_LIGHT_MODES.night;
     const active = current.presentation === 'desk';
+    const autoLampOn = mode.lamp.intensity > LAMP_AUTO_ON_THRESHOLD;
+
     windowLight.color.setHex(mode.window.color);
     windowLight.intensity = active ? mode.window.intensity : 0;
+
+    let lampIntensity = mode.lamp.intensity;
+    let lampEmissive = mode.lampEmissive;
+    if (current.lampOverride === false) {
+      lampIntensity = 0;
+      lampEmissive = 0;
+    } else if (current.lampOverride === true && !autoLampOn) {
+      // Daytime's auto practical is only 3,000 lm; an explicit click should
+      // still turn on a readable warm practical instead of doing nothing.
+      lampIntensity = LAMP_MANUAL_INTENSITY;
+      lampEmissive = LAMP_MANUAL_EMISSIVE;
+    }
     lampLight.color.setHex(mode.lamp.color);
-    lampLight.intensity = active ? mode.lamp.intensity : 0;
+    lampLight.intensity = active ? lampIntensity : 0;
+
     bounceLight.color.setHex(mode.bounce.color);
-    bounceLight.intensity = active ? mode.bounce.intensity : 0;
-    if (active && mode.screenGlow) mat.screen.color.setRGB(...mode.screenGlow);
-    else if (!active) mat.screen.color.setRGB(0.95, 0.97, 1);
-    mat.lampInner.emissiveIntensity = active ? mode.lampEmissive : 0;
-    mat.bulb.color.setHex(active ? 0xffcf96 : 0x302a22);
+    bounceLight.intensity = active
+      ? mode.bounce.intensity * (current.lampOverride === false ? 0.28 : 1)
+      : 0;
+
+    if (active && current.monitorOn && mode.screenGlow) mat.screen.color.setRGB(...mode.screenGlow);
+    else if (active) mat.screen.color.setRGB(0.012, 0.014, 0.018);
+    else mat.screen.color.setRGB(0.95, 0.97, 1);
+
+    mat.lampInner.emissiveIntensity = active ? lampEmissive : 0;
+    mat.bulb.color.setHex(active && current.lampOverride !== false ? 0xffcf96 : 0x302a22);
   }
 
   function setTimeMode(modeKey) {
@@ -1038,6 +1178,81 @@ export function buildTerrarium({ scene, sky }) {
     applyRoomLights();
   }
 
+  function getInteractionLabel(id) {
+    switch (id) {
+      case 'lamp':
+        return isLampEffectivelyOn() ? '台灯 · 点击关闭' : '台灯 · 点击打开';
+      case 'monitor':
+        return current.monitorOn ? '显示器 · 点击熄灭' : '显示器 · 点击唤醒';
+      case 'keyboard':
+        return '键盘背光 · 点击换色';
+      case 'mug':
+        return current.mugSteam ? '马克杯 · 关闭热气' : '马克杯 · 冒出热气';
+      case 'plant':
+        return '盆栽 · 轻轻晃一下';
+      case 'notebook':
+        return '笔记本 · 打开作品集 ↗';
+      default:
+        return '';
+    }
+  }
+
+  function triggerInteraction(id) {
+    switch (id) {
+      case 'lamp':
+        current.lampOverride = !isLampEffectivelyOn();
+        applyRoomLights();
+        return true;
+      case 'monitor':
+        current.monitorOn = !current.monitorOn;
+        applyRoomLights();
+        return true;
+      case 'keyboard':
+        current.rgbIndex = (current.rgbIndex + 1) % INTERACTION_RGB.length;
+        applyKeyboardRgb();
+        return true;
+      case 'mug':
+        current.mugSteam = !current.mugSteam;
+        mugSteam.visible = current.mugSteam && current.presentation === 'desk';
+        return true;
+      case 'plant':
+        current.leafSway = Math.max(current.leafSway, 15);
+        return true;
+      case 'notebook':
+        window.open(TERRARIUM.assignmentUrl, '_blank', 'noopener,noreferrer');
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  onUpdate((dt, time) => {
+    // Idle breeze plus a decaying click impulse. dt is seconds.
+    current.leafSway += (0.8 - current.leafSway) * (1 - Math.exp(-dt * 2.4));
+    leafSwayUniforms.uLeafSway.value = current.leafSway;
+    leafSwayUniforms.uLeafSwayTime.value = time;
+
+    if (current.mugSteam && current.presentation === 'desk') {
+      mugSteam.visible = true;
+      for (const sprite of mugSteamSprites) {
+        const phase = sprite.userData.phase;
+        const life = (time * sprite.userData.speed + phase) % 1;
+        const lateral = sprite.userData.lateral;
+        sprite.position.set(
+          650 + Math.sin(time * 0.62 + phase * 8.2) * 11 * life * lateral,
+          mugSteamBaseY + life * 86,
+          235 + Math.cos(time * 0.48 + phase * 9.1) * 7 * life * lateral,
+        );
+        sprite.material.opacity = Math.sin(Math.PI * life) * 0.135 * (0.75 + 0.25 * Math.sin(time * 1.7 + phase * 7));
+        const size = 27 + life * 38;
+        sprite.scale.set(size, size, 1);
+      }
+    } else {
+      mugSteam.visible = false;
+    }
+  });
+
+  applyKeyboardRgb();
   applyRoomLights();
 
   return {
@@ -1046,6 +1261,17 @@ export function buildTerrarium({ scene, sky }) {
     outerSky,
     lights: { window: windowLight, lamp: lampLight, bounce: bounceLight },
     mergeStats: roomMergeStats,
+    interactionTargets,
+    getInteractionLabel,
+    triggerInteraction,
+    getInteractionState: () => ({
+      lampOn: isLampEffectivelyOn(),
+      lampOverride: current.lampOverride,
+      monitorOn: current.monitorOn,
+      rgbIndex: current.rgbIndex,
+      mugSteam: current.mugSteam,
+      leafSway: current.leafSway,
+    }),
     get mode() {
       return current.mode;
     },
