@@ -45,6 +45,10 @@ export function setupSceneShadows({ renderer, scene, sky, keyLight, city }) {
 
   scene.traverse((object) => {
     if (!object.isMesh || object === sky?.mesh) return;
+    // The studio room is rendered on its own layer and is lit by its own
+    // practical rig. It must never become a caster/receiver in the city's
+    // key-light shadow map (nor inflate the reported caster/receiver counts).
+    if (object.userData.noKeyShadow || (object.layers.mask & (1 << 2)) !== 0) return;
 
     const mats = Array.isArray(object.material) ? object.material : [object.material];
     const flags = materialFlags(mats);

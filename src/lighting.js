@@ -84,6 +84,7 @@ export function createTimeOfDaySystem({
   lights,
   bloomPass,
   initial = 'night',
+  onModeChange = null,
 }) {
   if (!renderer || !scene || !sky || !lights?.hemi || !lights?.key || !lights?.fill) {
     throw new Error('createTimeOfDaySystem: missing renderer, scene, sky or city lights');
@@ -145,6 +146,10 @@ export function createTimeOfDaySystem({
     }
 
     state.mode = modeKey;
+    // Consumers that own work lights / view-specific atmosphere (the desk
+    // terrarium, fog scaling) can react after every mode switch, including the
+    // initial one. The callback must not call back into setMode().
+    if (typeof onModeChange === 'function') onModeChange(modeKey, mode);
     return mode;
   }
 
