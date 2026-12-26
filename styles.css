@@ -104,6 +104,40 @@ button:focus-visible {
   pointer-events: auto;
 }
 
+/* A soft lens flash for wheel-driven crossings through the glass, rather than
+   the plain black cut used by the preset buttons. */
+.scene-veil.is-scale {
+  background:
+    radial-gradient(circle at 50% 46%, rgba(191, 243, 255, 0.62) 0%, rgba(90, 202, 255, 0.42) 6%, rgba(10, 42, 67, 0.86) 19%, #01040a 58%);
+}
+
+.interact-tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 35;
+  padding: 7px 12px;
+  color: #edf9ff;
+  font-family: var(--font-cn);
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: none;
+  background: rgba(4, 11, 24, 0.88);
+  border: 1px solid rgba(130, 222, 255, 0.32);
+  border-radius: 999px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.36);
+  opacity: 0;
+  transform-origin: 0 0;
+  transition: opacity 0.14s ease;
+  backdrop-filter: blur(14px);
+  will-change: transform, opacity;
+}
+
+.interact-tip.is-visible {
+  opacity: 1;
+}
+
 .corner {
   position: absolute;
   z-index: 3;
@@ -935,6 +969,10 @@ body.is-ready #loading {
   .rail,
   .view-tag {
     display: none;
+  }
+
+  .hint {
+    bottom: calc(76px + env(safe-area-inset-bottom));
   }
 }
 

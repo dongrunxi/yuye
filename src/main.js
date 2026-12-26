@@ -17,7 +17,7 @@ import { mergeStaticMeshes } from './merge.js';
 import { createTimeOfDaySystem } from './lighting.js';
 import { setupSceneShadows } from './shadows.js';
 import { createGtaoPass } from './post.js';
-import { buildTerrarium } from './terrarium.js';
+import { buildTerrarium, TERRARIUM } from './terrarium.js';
 
 const STAGE = document.getElementById('stage');
 const LOADING = document.getElementById('loading');
@@ -32,6 +32,7 @@ const TIME_LABEL = document.getElementById('time-label');
 const PERIOD_LABEL = document.getElementById('period-label');
 const CLOCK_LABEL = document.getElementById('clock-label');
 const SCENE_VEIL = document.getElementById('scene-veil');
+const INTERACT_TIP = document.getElementById('interact-tip');
 
 const VIEWS = {
   street: {
@@ -74,7 +75,7 @@ const MOBILE_DESK_FACTOR = 1.0;
 // Presentation-specific camera and interaction limits. The three original
 // street cameras keep their exact old envelopes.
 const CITY_CONTROLS = { minDistance: 6.5, maxDistance: 185, minPolar: 0.16, maxPolar: Math.PI * 0.57 };
-const DESK_CONTROLS = { minDistance: 480, maxDistance: 1600, minPolar: 0.14, maxPolar: Math.PI * 0.49 };
+const DESK_CONTROLS = { minDistance: 420, maxDistance: 1600, minPolar: 0.14, maxPolar: Math.PI * 0.49 };
 const CITY_TARGET = { x: [-18, 18], y: [1, 50], z: [-115, 42] };
 const DESK_TARGET = { x: [-250, 250], y: [0, 150], z: [-80, 160] };
 const DESK_AO = { radius: 7.0, thickness: 3.5 };
@@ -459,6 +460,11 @@ async function init() {
   let activeTween = null;
   let hintHidden = false;
   let transitioning = false;
+  let pointerStart = null;
+  const activePointers = new Set();
+  const interactionRaycaster = new THREE.Raycaster();
+  interactionRaycaster.layers.enable(TERRARIUM.roomLayer);
+  const interactionPointer = new THREE.Vector2();
 
   // Keep the lens out of the buildings: if the orbit path cuts through a
   // block, the camera smoothly rises above its roof instead of clipping inside.
@@ -487,6 +493,47 @@ async function init() {
   };
   window.setTimeout(hideHint, 9000);
 
+  const hideInteractionTip = () => {
+    INTERACT_TIP?.classList.remove('is-visible');
+    if (INTERACT_TIP) INTERACT_TIP.textContent = '';
+    canvas.style.cursor = '';
+  };
+
+  const pickInteraction = (clientX, clientY) => {
+    if (presentation !== 'desk' || transitioning || activeTween) return null;
+    if (!terrarium.interactionTargets?.length) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    interactionPointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    interactionPointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    interactionRaycaster.setFromCamera(interactionPointer, camera);
+    const hits = interactionRaycaster.intersectObjects(terrarium.interactionTargets, false);
+    return hits.length ? hits[0].object.userData.interaction : null;
+  };
+
+  const updateHoverAt = (clientX, clientY, pointerType = 'mouse') => {
+    if (pointerType === 'touch') {
+      hideInteractionTip();
+      return;
+    }
+    const id = pickInteraction(clientX, clientY);
+    if (!id || !INTERACT_TIP) {
+      hideInteractionTip();
+      return;
+    }
+    const label = terrarium.getInteractionLabel(id);
+    if (!label) {
+      hideInteractionTip();
+      return;
+    }
+    INTERACT_TIP.textContent = label;
+    INTERACT_TIP.classList.add('is-visible');
+    canvas.style.cursor = 'pointer';
+    const x = Math.max(12, Math.min(window.innerWidth - INTERACT_TIP.offsetWidth - 12, clientX + 16));
+    const y = Math.max(12, Math.min(window.innerHeight - INTERACT_TIP.offsetHeight - 12, clientY + 18));
+    INTERACT_TIP.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  };
+
   const setActivePreset = (name) => {
     for (const btn of PRESET_BUTTONS) {
       btn.classList.toggle('is-active', btn.dataset.view === name);
@@ -509,14 +556,16 @@ async function init() {
     setActivePreset(name);
     if (VIEW_TAG_TEXT) VIEW_TAG_TEXT.textContent = view.tag;
     hideHint();
+    hideInteractionTip();
     controls.enabled = true;
     controls.update();
   };
 
-  const veilTo = (name) => {
+  const veilTo = (name, effect = 'cut') => {
     // Cross-presentation cuts go through a short dark veil: the city sky and
     // the studio shell swap while the frame is black, so the camera never flies
-    // through a room wall or a 6 m sky sphere.
+    // through a room wall or a 6 m sky sphere. The wheel-triggered scale cross
+    // uses a soft lens flash instead, to read as passing through the glass.
     if (!SCENE_VEIL) {
       jumpTo(name);
       return;
@@ -526,6 +575,8 @@ async function init() {
     controls.enabled = false;
     STAGE.classList.remove('is-dragging');
     hideHint();
+    hideInteractionTip();
+    SCENE_VEIL.classList.toggle('is-scale', effect === 'scale');
     SCENE_VEIL.classList.add('is-active');
     window.setTimeout(() => {
       jumpTo(name);
@@ -537,6 +588,7 @@ async function init() {
             transitioning = false;
             controls.enabled = true;
             controls.update();
+            SCENE_VEIL.classList.remove('is-scale');
           }, 380);
         });
       });
@@ -561,10 +613,28 @@ async function init() {
       toTarget: view.target.clone(),
     };
     controls.enabled = false;
+    hideInteractionTip();
     setActivePreset(name);
     if (VIEW_TAG_TEXT) VIEW_TAG_TEXT.textContent = view.tag;
     hideHint();
   };
+
+  // Wheel-driven scale crossing. The capture-phase listener reads the distance
+  // before OrbitControls sees the same wheel event: at the 420 mm desk limit a
+  // further zoom-in enters the tank, and at the 185 unit city limit a further
+  // zoom-out exits to the workbench. Buttons and the old camera tweens remain.
+  window.addEventListener('wheel', (event) => {
+    if (event.target !== canvas || event.ctrlKey || event.metaKey) return;
+    if (transitioning || activeTween || !controls.enabled) return;
+    const direction = Math.sign(event.deltaY);
+    if (!direction) return;
+    const distance = camera.position.distanceTo(controls.target);
+    if (presentation === 'desk' && direction < 0 && distance <= controls.minDistance + 0.6) {
+      veilTo('street', 'scale');
+    } else if (presentation === 'city' && direction > 0 && distance >= controls.maxDistance - 0.6) {
+      veilTo('desk', 'scale');
+    }
+  }, { capture: true, passive: true });
 
   setActivePreset('desk');
   for (const btn of PRESET_BUTTONS) {
@@ -621,22 +691,92 @@ async function init() {
     hideHint();
   };
 
-  canvas.addEventListener('pointerdown', () => {
+  canvas.addEventListener('pointerdown', (event) => {
     if (transitioning) return;
     if (activeTween) {
       activeTween = null;
       controls.enabled = true;
       controls.update();
     }
+    activePointers.add(event.pointerId);
+    if (activePointers.size > 1) {
+      // A second finger/button means a pinch or another multi-touch gesture,
+      // not an object click.
+      pointerStart = null;
+      markFreeView();
+    } else {
+      pointerStart = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        moved: false,
+        canClick: event.button === 0,
+      };
+    }
     STAGE.classList.add('is-dragging');
     hideHint();
+    hideInteractionTip();
   });
-  window.addEventListener('pointerup', () => STAGE.classList.remove('is-dragging'));
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (pointerStart && pointerStart.id === event.pointerId) {
+      if (!pointerStart.moved) {
+        const dx = event.clientX - pointerStart.x;
+        const dy = event.clientY - pointerStart.y;
+        if (Math.hypot(dx, dy) > 5) {
+          pointerStart.moved = true;
+          pointerStart.canClick = false;
+          hideInteractionTip();
+          markFreeView();
+        }
+      }
+      return;
+    }
+    if (activePointers.size > 0) return;
+    updateHoverAt(event.clientX, event.clientY, event.pointerType);
+  });
+
+  window.addEventListener('pointerup', (event) => {
+    activePointers.delete(event.pointerId);
+    if (activePointers.size === 0) STAGE.classList.remove('is-dragging');
+    const candidate = pointerStart && pointerStart.id === event.pointerId ? pointerStart : null;
+    if (candidate) {
+      pointerStart = null;
+      if (
+        !candidate.moved &&
+        candidate.canClick &&
+        event.button === 0 &&
+        presentation === 'desk' &&
+        !transitioning
+      ) {
+        const id = pickInteraction(event.clientX, event.clientY);
+        if (id) {
+          terrarium.triggerInteraction(id);
+          if (event.pointerType !== 'touch') updateHoverAt(event.clientX, event.clientY, event.pointerType);
+          return;
+        }
+      }
+    }
+    if (event.pointerType !== 'touch' && event.target === canvas) {
+      updateHoverAt(event.clientX, event.clientY, event.pointerType);
+    } else {
+      hideInteractionTip();
+    }
+  });
+
+  window.addEventListener('pointercancel', (event) => {
+    activePointers.delete(event.pointerId);
+    if (pointerStart?.id === event.pointerId) pointerStart = null;
+    if (activePointers.size === 0) STAGE.classList.remove('is-dragging');
+    hideInteractionTip();
+  });
+  canvas.addEventListener('pointerleave', () => {
+    if (activePointers.size === 0) hideInteractionTip();
+  });
   canvas.addEventListener('wheel', () => {
     if (activeTween || transitioning) return;
     hideHint();
   }, { passive: true });
-  controls.addEventListener('start', markFreeView);
   controls.addEventListener('end', () => STAGE.classList.remove('is-dragging'));
 
   // ---- render loop ----
