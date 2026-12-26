@@ -503,11 +503,11 @@ function addACUnit(batch, { face, side, w, d, u, y, scale = 1 }) {
     batch.cylinder(grilleMat, 0.21 * scale, 0.21 * scale, 0.05, 12, u, y + 0.06 * scale, outerZ, Math.PI / 2, 0, 0);
     batch.cylinder(steelMat, 0.07 * scale, 0.07 * scale, 0.07, 8, u, y + 0.06 * scale, outerZ, Math.PI / 2, 0, 0);
     for (let i = 0; i < 4; i++) {
-      batch.box(width * 0.78, 0.028 * scale, 0.04, u, y - 0.17 * scale + i * 0.1 * scale, outerZ);
+      batch.box(grilleMat, width * 0.78, 0.028 * scale, 0.04, u, y - 0.17 * scale + i * 0.1 * scale, outerZ);
     }
-    batch.box(width * 0.86, 0.05, depth + 0.14, u, y - height / 2 - 0.06, d / 2 + depth / 2 + 0.05);
-    batch.box(0.07, 0.3, 0.07, u - width * 0.32, y - height / 2 - 0.16, d / 2 + depth * 0.78);
-    batch.box(0.07, 0.3, 0.07, u + width * 0.32, y - height / 2 - 0.16, d / 2 + depth * 0.78);
+    batch.box(darkMetal, width * 0.86, 0.05, depth + 0.14, u, y - height / 2 - 0.06, d / 2 + depth / 2 + 0.05);
+    batch.box(darkMetal, 0.07, 0.3, 0.07, u - width * 0.32, y - height / 2 - 0.16, d / 2 + depth * 0.78);
+    batch.box(darkMetal, 0.07, 0.3, 0.07, u + width * 0.32, y - height / 2 - 0.16, d / 2 + depth * 0.78);
   }
 }
 
@@ -523,10 +523,10 @@ function addLouver(batch, { face, side, w, d, u, y, scale = 1 }) {
       batch.box(grilleMat, 0.05 * scale, 0.09 * scale, width * 0.86, outerX, y - height * 0.32 + i * height * 0.16, u);
     }
   } else {
-    batch.box(width, height, depth, u, y, d / 2 + depth / 2 + 0.01);
+    batch.box(frameMat, width, height, depth, u, y, d / 2 + depth / 2 + 0.01);
     const outerZ = d / 2 + depth + 0.02;
     for (let i = 0; i < 5; i++) {
-      batch.box(width * 0.86, 0.09 * scale, 0.05 * scale, u, y - height * 0.32 + i * height * 0.16, outerZ);
+      batch.box(grilleMat, width * 0.86, 0.09 * scale, 0.05 * scale, u, y - height * 0.32 + i * height * 0.16, outerZ);
     }
   }
 }
@@ -823,50 +823,50 @@ function addPrimaryAccess(group, spec) {
   if (face === 'side') {
     const x = outwardX;
     // rails
-    batch.box(0.06, yTop - yBottom, 0.06, x, (yBottom + yTop) / 2, u - ladderHalf);
-    batch.box(0.06, yTop - yBottom, 0.06, x, (yBottom + yTop) / 2, u + ladderHalf);
+    batch.box(steelMat, 0.06, yTop - yBottom, 0.06, x, (yBottom + yTop) / 2, u - ladderHalf);
+    batch.box(steelMat, 0.06, yTop - yBottom, 0.06, x, (yBottom + yTop) / 2, u + ladderHalf);
     for (let y = yBottom + 0.32; y < yTop - 0.1; y += 0.58) {
-      batch.box(0.045, 0.045, ladderHalf * 2 + 0.06, x, y, u);
+      batch.box(steelMat, 0.045, 0.045, ladderHalf * 2 + 0.06, x, y, u);
     }
     for (let y = yBottom + 2.4; y < yTop - 1.2; y += 5.8) {
-      batch.box(0.28, 0.06, 0.08, side * (w / 2 + 0.05), y, u - ladderHalf - 0.02);
-      batch.box(0.28, 0.06, 0.08, side * (w / 2 + 0.05), y, u + ladderHalf + 0.02);
+      batch.box(darkMetal, 0.28, 0.06, 0.08, side * (w / 2 + 0.05), y, u - ladderHalf - 0.02);
+      batch.box(darkMetal, 0.28, 0.06, 0.08, side * (w / 2 + 0.05), y, u + ladderHalf + 0.02);
     }
     // two service landings projecting over the pavement
     const landingYs = [yBottom + 0.02, yTop - 2.2];
     for (const ly of landingYs) {
       if (ly < yBottom || ly > yTop - 0.4) continue;
       batch.rounded(steelMat, 1.0, 0.1, 1.3, 0.035, side * (w / 2 + 0.5), ly, u);
-      batch.box(0.05, 0.85, 0.05, side * (w / 2 + 0.95), ly + 0.47, u - 0.58);
-      batch.box(0.05, 0.85, 0.05, side * (w / 2 + 0.95), ly + 0.47, u + 0.58);
-      batch.box(0.05, 0.85, 0.05, side * (w / 2 + 0.06), ly + 0.47, u - 0.58);
-      batch.box(0.05, 0.85, 0.05, side * (w / 2 + 0.06), ly + 0.47, u + 0.58);
-      batch.box(0.05, 0.05, 1.2, side * (w / 2 + 0.95), ly + 0.9, u);
-      batch.box(0.95, 0.05, 0.05, side * (w / 2 + 0.5), ly + 0.9, u - 0.58);
-      batch.box(0.95, 0.05, 0.05, side * (w / 2 + 0.5), ly + 0.9, u + 0.58);
+      batch.box(steelMat, 0.05, 0.85, 0.05, side * (w / 2 + 0.95), ly + 0.47, u - 0.58);
+      batch.box(steelMat, 0.05, 0.85, 0.05, side * (w / 2 + 0.95), ly + 0.47, u + 0.58);
+      batch.box(steelMat, 0.05, 0.85, 0.05, side * (w / 2 + 0.06), ly + 0.47, u - 0.58);
+      batch.box(steelMat, 0.05, 0.85, 0.05, side * (w / 2 + 0.06), ly + 0.47, u + 0.58);
+      batch.box(steelMat, 0.05, 0.05, 1.2, side * (w / 2 + 0.95), ly + 0.9, u);
+      batch.box(steelMat, 0.95, 0.05, 0.05, side * (w / 2 + 0.5), ly + 0.9, u - 0.58);
+      batch.box(steelMat, 0.95, 0.05, 0.05, side * (w / 2 + 0.5), ly + 0.9, u + 0.58);
     }
   } else {
     const z = outwardZ;
-    batch.box(0.06, yTop - yBottom, 0.06, u - ladderHalf, (yBottom + yTop) / 2, z);
-    batch.box(0.06, yTop - yBottom, 0.06, u + ladderHalf, (yBottom + yTop) / 2, z);
+    batch.box(steelMat, 0.06, yTop - yBottom, 0.06, u - ladderHalf, (yBottom + yTop) / 2, z);
+    batch.box(steelMat, 0.06, yTop - yBottom, 0.06, u + ladderHalf, (yBottom + yTop) / 2, z);
     for (let y = yBottom + 0.32; y < yTop - 0.1; y += 0.58) {
-      batch.box(ladderHalf * 2 + 0.06, 0.045, 0.045, u, y, z);
+      batch.box(steelMat, ladderHalf * 2 + 0.06, 0.045, 0.045, u, y, z);
     }
     for (let y = yBottom + 2.4; y < yTop - 1.2; y += 5.8) {
-      batch.box(0.08, 0.06, 0.28, u - ladderHalf - 0.02, y, d / 2 + 0.05);
-      batch.box(0.08, 0.06, 0.28, u + ladderHalf + 0.02, y, d / 2 + 0.05);
+      batch.box(darkMetal, 0.08, 0.06, 0.28, u - ladderHalf - 0.02, y, d / 2 + 0.05);
+      batch.box(darkMetal, 0.08, 0.06, 0.28, u + ladderHalf + 0.02, y, d / 2 + 0.05);
     }
     const landingYs = [yBottom + 0.02, yTop - 2.2];
     for (const ly of landingYs) {
       if (ly < yBottom || ly > yTop - 0.4) continue;
       batch.rounded(steelMat, 1.3, 0.1, 1.0, 0.035, u, ly, d / 2 + 0.5);
-      batch.box(0.05, 0.85, 0.05, u - 0.58, ly + 0.47, d / 2 + 0.95);
-      batch.box(0.05, 0.85, 0.05, u + 0.58, ly + 0.47, d / 2 + 0.95);
-      batch.box(0.05, 0.85, 0.05, u - 0.58, ly + 0.47, d / 2 + 0.06);
-      batch.box(0.05, 0.85, 0.05, u + 0.58, ly + 0.47, d / 2 + 0.06);
-      batch.box(1.2, 0.05, 0.05, u, ly + 0.9, d / 2 + 0.95);
-      batch.box(0.05, 0.05, 0.95, u - 0.58, ly + 0.9, d / 2 + 0.5);
-      batch.box(0.05, 0.05, 0.95, u + 0.58, ly + 0.9, d / 2 + 0.5);
+      batch.box(steelMat, 0.05, 0.85, 0.05, u - 0.58, ly + 0.47, d / 2 + 0.95);
+      batch.box(steelMat, 0.05, 0.85, 0.05, u + 0.58, ly + 0.47, d / 2 + 0.95);
+      batch.box(steelMat, 0.05, 0.85, 0.05, u - 0.58, ly + 0.47, d / 2 + 0.06);
+      batch.box(steelMat, 0.05, 0.85, 0.05, u + 0.58, ly + 0.47, d / 2 + 0.06);
+      batch.box(steelMat, 1.2, 0.05, 0.05, u, ly + 0.9, d / 2 + 0.95);
+      batch.box(steelMat, 0.05, 0.05, 0.95, u - 0.58, ly + 0.9, d / 2 + 0.5);
+      batch.box(steelMat, 0.05, 0.05, 0.95, u + 0.58, ly + 0.9, d / 2 + 0.5);
     }
   }
   batch.flush(group, 'building-access');
@@ -1340,13 +1340,13 @@ function addTowerCrown(top) {
   batch.rounded(steelMat, 5.6, 0.12, 6.0, 0.045, 0, roofTop + 0.06, 0);
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      batch.box(0.06, 0.9, 0.06, sx * 2.7, roofTop + 0.57, sz * 2.9);
+      batch.box(steelMat, 0.06, 0.9, 0.06, sx * 2.7, roofTop + 0.57, sz * 2.9);
     }
   }
-  batch.box(5.46, 0.05, 0.05, 0, roofTop + 1.0, 2.9);
-  batch.box(5.46, 0.05, 0.05, 0, roofTop + 1.0, -2.9);
-  batch.box(0.05, 0.05, 5.86, 2.7, roofTop + 1.0, 0);
-  batch.box(0.05, 0.05, 5.86, -2.7, roofTop + 1.0, 0);
+  batch.box(steelMat, 5.46, 0.05, 0.05, 0, roofTop + 1.0, 2.9);
+  batch.box(steelMat, 5.46, 0.05, 0.05, 0, roofTop + 1.0, -2.9);
+  batch.box(steelMat, 0.05, 0.05, 5.86, 2.7, roofTop + 1.0, 0);
+  batch.box(steelMat, 0.05, 0.05, 5.86, -2.7, roofTop + 1.0, 0);
 
   // Two slender supplementary antennas + roof-corner nav lights.
   const yellow = getNeon(NEON.amber, 2.0);
@@ -1792,11 +1792,12 @@ function buildRoad(parent, fog) {
 
 function addMarkings(parent) {
   const geos = [];
-  const push = (w, d, x, z) => {
+  const nearGeos = [];
+  const push = (w, d, x, z, target = geos) => {
     const g = new THREE.PlaneGeometry(w, d);
     g.rotateX(-Math.PI / 2);
     g.translate(x, 0.014, z);
-    geos.push(g);
+    target.push(g);
   };
   // lane dashes
   for (const x of [-8.75, 8.75, 0]) {
@@ -1812,27 +1813,34 @@ function addMarkings(parent) {
   for (let x = -15; x <= 15; x += 2.1) {
     push(1.05, 5.4, x, 6.15);
   }
-  // near-lane crossing (z 19.6 .. 24.4), lined up with the railing gaps
+  // near-lane crossing (z 19.6 .. 24.4), lined up with the railing gaps. This
+  // one sits right in front of the default camera, so it uses a noticeably
+  // dimmer worn-paint material than the main junction rather than competing
+  // with the foreground composition.
   for (let x = -15; x <= 15; x += 2.1) {
-    push(1.05, 4.8, x, 22);
+    push(1.05, 4.8, x, 22, nearGeos);
   }
   // stop bars just outside both crossings
   push(16.3, 0.32, -8.45, 9.35);
   push(16.3, 0.32, 8.45, 2.95);
-  push(16.3, 0.32, -8.45, 25.0);
-  push(16.3, 0.32, 8.45, 19.0);
-  const merged = mergeGeometries(geos, false);
-  const mat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0.44, 0.54, 0.7),
-    transparent: true,
-    opacity: 0.16,
-    depthWrite: false,
-    toneMapped: false,
-    fog: true,
-  });
-  const markingMesh = new THREE.Mesh(merged, mat);
-  markingMesh.renderOrder = 2;
-  parent.add(markingMesh);
+  push(16.3, 0.32, -8.45, 25.0, nearGeos);
+  push(16.3, 0.32, 8.45, 19.0, nearGeos);
+  const makeMarking = (list, opacity, color) => {
+    const merged = mergeGeometries(list, false);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(...color),
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      toneMapped: false,
+      fog: true,
+    });
+    const markingMesh = new THREE.Mesh(merged, mat);
+    markingMesh.renderOrder = 2;
+    parent.add(markingMesh);
+  };
+  makeMarking(geos, 0.16, [0.44, 0.54, 0.7]);
+  makeMarking(nearGeos, 0.085, [0.36, 0.44, 0.58]);
 
   // drain covers / manhole discs with cast rims and bolts
   const coverMat = pbr(0x111a28, { roughness: 0.3, metalness: 0.8 });

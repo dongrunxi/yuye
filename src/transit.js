@@ -1015,7 +1015,9 @@ export function buildSkybridge(root) {
       new THREE.Vector3(15, 9.35, -69),
       new THREE.Vector3(1, 8.95, -82),
       new THREE.Vector3(-16, 8.58, -93),
-      new THREE.Vector3(-31, 8.25, -100.5),
+      // Extend the left end into the L3 facade (x=-33), instead of stopping
+      // 2 m short in mid-air. The building wall then forms the bridge portal.
+      new THREE.Vector3(-34.6, 8.18, -101.2),
     ],
     false,
     'catmullrom',

@@ -192,7 +192,7 @@ createWalkerAsset(
   'HOODED WALKER',
   '没有打伞的连帽夜行者，长外套、背包和粉色背部灯条。用于检查人物在不同伞型与配色下的剪影差异。',
   4217,
-  { umbrella: false, longCoat: true, backpack: true, accent: NEON.pink, scale: 1.0 },
+  { umbrella: false, longCoat: true, backpack: true, accent: NEON.pink, scale: 1.0, hood: true },
 );
 
 createWalkerAsset(
@@ -212,7 +212,7 @@ register({
   glyph: '伞',
   category: 'characters',
   description:
-    '行人手中的透明雨伞单件。半球伞面用高光清漆材质表现，八根伞骨与伞沿都压在同一个线段批次里；适合单独调整弧度、透明度和伞骨结构。',
+    '行人手中的透明雨伞单件。半球伞面用高光清漆材质表现，透明伞面上有实体伞骨、包边伞沿与通风顶冠；下方是带防滑握把、伞骨滑套、加强套环和弯钩伞柄的金属中棒。',
   tags: ['雨伞', '透明伞', 'umbrella', 'prop', 'people'],
   source: 'src/people.js',
   factory: 'createUmbrella()',
