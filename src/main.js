@@ -15,6 +15,7 @@ import { setTextureAnisotropy } from './textures.js';
 import { mergeStaticMeshes } from './merge.js';
 import { createTimeOfDaySystem } from './lighting.js';
 import { setupSceneShadows } from './shadows.js';
+import { createGtaoPass } from './post.js';
 
 const STAGE = document.getElementById('stage');
 const LOADING = document.getElementById('loading');
@@ -263,6 +264,10 @@ async function init() {
 
   setLoader('FINALIZING EXPOSURE', 95);
   await nextFrame();
+
+  // ---- GTAO: insert between scene render and bloom ----
+  const gtaoPass = createGtaoPass({ scene, camera, sky, width, height });
+  composer.insertPass(gtaoPass, 1);
 
   // ---- key-light shadows on opaque lit geometry only ----
   const shadowSetup = setupSceneShadows({
@@ -518,6 +523,7 @@ async function init() {
         qualityLevel++;
         currentPixelRatio = qualityLevel === 1 ? Math.min(currentPixelRatio, 1) : 0.82;
         shadowSetup.setQuality(qualityLevel);
+        gtaoPass.setQuality(qualityLevel);
         renderer.setPixelRatio(currentPixelRatio);
         composer.setPixelRatio(currentPixelRatio);
         composer.setSize(STAGE.clientWidth || window.innerWidth, STAGE.clientHeight || window.innerHeight);
@@ -555,6 +561,12 @@ async function init() {
     weather,
     timeOfDay,
     shadows: shadowSetup,
+    gtaoPass,
+    ambientOcclusion: {
+      radius: gtaoPass.gtaoMaterial.uniforms.radius.value,
+      samples: gtaoPass.gtaoMaterial.defines.SAMPLES,
+      blendIntensity: gtaoPass.blendIntensity,
+    },
     /** Internal QA hooks: freeze/resume the RAF-driven simulation. */
     pause: () => { running = false; },
     resume: () => {
