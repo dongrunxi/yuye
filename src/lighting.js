@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createEnvironmentSet } from './environment.js';
 
 /**
  * Time-of-day lighting presets for the city.
@@ -22,10 +23,11 @@ export const TIME_MODES = {
     clearColor: 0x03060e,
     fogColor: 0x07122a,
     fogDensity: 0.0043,
-    hemi: { sky: 0x3156a8, ground: 0x04060e, intensity: 1.15 },
-    key: { color: 0x4d74ff, intensity: 1.0, position: [-40, 90, 50] },
-    fill: { color: 0xff4fae, intensity: 0.55, position: [60, 40, -40] },
-    pointScale: 1.0,
+    environmentIntensity: 0.5,
+    hemi: { sky: 0x3156a8, ground: 0x04060e, intensity: 0.62 },
+    key: { color: 0x4d74ff, intensity: 1.12, position: [-40, 90, 50] },
+    fill: { color: 0xff4fae, intensity: 0.36, position: [60, 40, -40] },
+    pointScale: 0.9,
     bloom: { strength: 0.4, radius: 0.56, threshold: 0.74 },
   },
   day: {
@@ -34,14 +36,15 @@ export const TIME_MODES = {
     period: 'DAY CITY',
     clock: '11:20',
     skyMode: 2,
-    exposure: 1.06,
+    exposure: 1.1,
     clearColor: 0x6d7e8d,
     fogColor: 0x7a8b9c,
     fogDensity: 0.0026,
-    hemi: { sky: 0xc2d2e6, ground: 0x3a424b, intensity: 0.95 },
-    key: { color: 0xfff0da, intensity: 1.9, position: [-40, 90, 50] },
-    fill: { color: 0x8bb4d4, intensity: 0.35, position: [60, 40, -40] },
-    pointScale: 0.65,
+    environmentIntensity: 0.95,
+    hemi: { sky: 0xc2d2e6, ground: 0x3a424b, intensity: 0.36 },
+    key: { color: 0xfff0da, intensity: 1.85, position: [-40, 90, 50] },
+    fill: { color: 0x8bb4d4, intensity: 0.2, position: [60, 40, -40] },
+    pointScale: 0.55,
     bloom: { strength: 0.18, radius: 0.42, threshold: 0.86 },
   },
   dusk: {
@@ -54,10 +57,11 @@ export const TIME_MODES = {
     clearColor: 0x1a1421,
     fogColor: 0x3b2b3b,
     fogDensity: 0.0034,
-    hemi: { sky: 0x9b86b8, ground: 0x1a1219, intensity: 0.86 },
-    key: { color: 0xffa36b, intensity: 1.25, position: [-55, 65, 30] },
-    fill: { color: 0x6c7dff, intensity: 0.4, position: [60, 40, -40] },
-    pointScale: 0.8,
+    environmentIntensity: 0.74,
+    hemi: { sky: 0x9b86b8, ground: 0x1a1219, intensity: 0.45 },
+    key: { color: 0xffa36b, intensity: 1.3, position: [-55, 65, 30] },
+    fill: { color: 0x6c7dff, intensity: 0.24, position: [60, 40, -40] },
+    pointScale: 0.78,
     bloom: { strength: 0.28, radius: 0.52, threshold: 0.82 },
   },
 };
@@ -92,6 +96,11 @@ export function createTimeOfDaySystem({
     }
   });
 
+  // Three HDR equirect maps baked to PMREM cubeUV textures (night/day/dusk).
+  // The visible sky keeps its shader; these maps feed scene.environment for
+  // PBR reflections and softer ambient fill.
+  const environment = createEnvironmentSet(renderer);
+
   const state = { mode: TIME_MODES[initial] ? initial : 'night' };
 
   function applyMode(modeKey) {
@@ -100,6 +109,9 @@ export function createTimeOfDaySystem({
 
     renderer.toneMappingExposure = mode.exposure;
     renderer.setClearColor(mode.clearColor, 1);
+
+    scene.environment = environment.textures[modeKey];
+    scene.environmentIntensity = mode.environmentIntensity;
 
     if (scene.fog) {
       scene.fog.color.setHex(mode.fogColor);
@@ -167,8 +179,9 @@ export function createTimeOfDaySystem({
     getSnapshot,
     setMode,
     cycle,
-    /** Exposed for later lighting stages (environment/shadows). */
+    /** Exposed for later lighting stages (shadows/post). */
     applyMode,
+    environment,
     pointLights: pointLights.map((item) => item.light),
     helpers: { clamp },
   };
