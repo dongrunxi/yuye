@@ -747,6 +747,227 @@ export function createNotebookTexture() {
   return canvasTexture(canvas);
 }
 
+/** Real-world size of one tile of the glazing micro-detail maps (mm). */
+export const GLASS_DETAIL_TILE_MM = 420;
+
+/**
+ * Procedural 2K glazing micro-detail maps for the showcase tank.
+ *
+ * A single tiling "defect height" image drives both outputs:
+ *  - roughnessMap: the grayscale height image itself. The glass material scales
+ *    it down to the polished base roughness, so smudges, wipe marks, scratches
+ *    and dust become local roughness variation.
+ *  - normalMap: a Sobel-derived tangent-space normal map from the same height
+ *    field, giving the clearcoat and specular reflections a slight, physically
+ *    motivated waviness without using transmission (which would require an
+ *    expensive extra scene render pass).
+ *
+ * Both maps use the same 420 mm square tile and are sampled through explicit
+ * world-space triplanar UVs on the five panes. Everything stays procedural and
+ * offline; no external download or color/alpha scan is involved.
+ */
+export function createGlassSurfaceMaps(size = 2048) {
+  const canvas = makeCanvas(size, size);
+  const ctx = canvas.getContext('2d');
+  const rng = createRng(731);
+  const baseByte = Math.round(0.08 * 255);
+  ctx.fillStyle = `rgb(${baseByte}, ${baseByte}, ${baseByte})`;
+  ctx.fillRect(0, 0, size, size);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const white = (a) => `rgba(255, 255, 255, ${a})`;
+  const wrap = (draw) => {
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        ctx.save();
+        ctx.translate(ox * size, oy * size);
+        draw();
+        ctx.restore();
+      }
+    }
+  };
+
+  // Deep, soft waviness and broad hand smudges: tiny variations in the glass
+  // surface and residue. These keep the reflections from looking perfectly CG.
+  for (let i = 0; i < 18; i++) {
+    const x = rng.range(0, size);
+    const y = rng.range(0, size);
+    const rx = rng.range(0.045, 0.2) * size;
+    const ry = rx * rng.range(0.35, 0.82);
+    const angle = rng.range(0, Math.PI);
+    const alpha = rng.range(0.018, 0.045);
+    wrap(() => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      ctx.scale(1, ry / rx);
+      const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      g.addColorStop(0, white(alpha));
+      g.addColorStop(0.55, white(alpha * 0.55));
+      g.addColorStop(1, white(0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
+
+  // Dry-cleaning wipe bands, built from two soft passes so the edge is not
+  // razor sharp. Some run nearly across the tile, as if the glass was wiped by
+  // hand before being put back on the plinth.
+  for (let i = 0; i < 14; i++) {
+    const x0 = rng.range(0, size);
+    const y0 = rng.range(0, size);
+    const x1 = x0 + rng.range(-0.55, 0.55) * size;
+    const y1 = y0 + rng.range(-0.45, 0.45) * size;
+    const cx = (x0 + x1) / 2 + rng.range(-0.2, 0.2) * size;
+    const cy = (y0 + y1) / 2 + rng.range(-0.25, 0.25) * size;
+    const width = rng.range(0.015, 0.07) * size;
+    const alpha = rng.range(0.008, 0.026);
+    wrap(() => {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(cx, cy, x1, y1);
+      ctx.strokeStyle = white(alpha);
+      ctx.lineWidth = width;
+      ctx.stroke();
+      ctx.strokeStyle = white(alpha * 0.8);
+      ctx.lineWidth = width * 0.55;
+      ctx.stroke();
+    });
+  }
+
+  // A few partial fingerprint whorls. Parameters are sampled once before the
+  // wrap copies so the map stays seamless at the texture borders.
+  for (let k = 0; k < 3; k++) {
+    const cx = rng.range(0.1, 0.9) * size;
+    const cy = rng.range(0.12, 0.88) * size;
+    const radius = rng.range(0.032, 0.048) * size;
+    const rotation = rng.range(-0.7, 0.7);
+    const arcs = [];
+    for (let r = 0; r < 16; r++) {
+      const start = rng.range(0, Math.PI * 2);
+      arcs.push({
+        rx: radius * (0.22 + r * 0.048),
+        ry: radius * (0.16 + r * 0.038),
+        start,
+        sweep: rng.range(Math.PI * 1.05, Math.PI * 1.85),
+        width: rng.range(1.1, 2.2),
+        alpha: rng.range(0.06, 0.12),
+      });
+    }
+    wrap(() => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotation);
+      for (const arc of arcs) {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, arc.rx, arc.ry, 0, arc.start, arc.start + arc.sweep);
+        ctx.strokeStyle = white(arc.alpha);
+        ctx.lineWidth = arc.width;
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+  }
+
+  // Fine handling scratches: mostly short, with a handful of longer arcs.
+  for (let i = 0; i < 150; i++) {
+    const x0 = rng.range(0, size);
+    const y0 = rng.range(0, size);
+    const length = rng.range(0.015, 0.12) * size;
+    const angle = rng.range(0, Math.PI * 2);
+    const x1 = x0 + Math.cos(angle) * length;
+    const y1 = y0 + Math.sin(angle) * length;
+    const bend = rng.range(-0.14, 0.14) * length;
+    const cx = (x0 + x1) / 2 + Math.cos(angle + Math.PI / 2) * bend;
+    const cy = (y0 + y1) / 2 + Math.sin(angle + Math.PI / 2) * bend;
+    const alpha = rng.range(0.08, 0.22);
+    const width = rng.range(0.5, 1.25);
+    wrap(() => {
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.quadraticCurveTo(cx, cy, x1, y1);
+      ctx.strokeStyle = white(alpha);
+      ctx.lineWidth = width;
+      ctx.stroke();
+    });
+  }
+
+  // Dust and tiny dried specks. Sparse, small and low contrast: enough to
+  // break perfectly smooth reflections, not enough to look like a dirty jar.
+  for (let i = 0; i < 520; i++) {
+    const x = rng.range(0, size);
+    const y = rng.range(0, size);
+    const radius = rng.range(0.45, 1.8);
+    const alpha = rng.range(0.18, 0.55);
+    wrap(() => {
+      ctx.beginPath();
+      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = white(alpha);
+      ctx.fill();
+    });
+  }
+
+  // Keep the grayscale defect image as the roughness map; the material's
+  // roughness scalar scales it down to the polished base level.
+  const roughnessMap = new THREE.CanvasTexture(canvas);
+  roughnessMap.name = 'tank-glass-roughness-2k';
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+  roughnessMap.anisotropy = 8;
+  roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
+  roughnessMap.magFilter = THREE.LinearFilter;
+  roughnessMap.generateMipmaps = true;
+  roughnessMap.needsUpdate = true;
+
+  const height = ctx.getImageData(0, 0, size, size).data;
+  const normalCanvas = makeCanvas(size, size);
+  const nctx = normalCanvas.getContext('2d');
+  const normalImage = nctx.createImageData(size, size);
+  const normalData = normalImage.data;
+  const strength = 7;
+  for (let y = 0; y < size; y++) {
+    const yUp = ((y - 1 + size) % size) * size;
+    const yDown = ((y + 1) % size) * size;
+    const ySelf = y * size;
+    for (let x = 0; x < size; x++) {
+      const xLeft = (x - 1 + size) % size;
+      const xRight = (x + 1) % size;
+      const hL = height[(ySelf + xLeft) * 4] / 255;
+      const hR = height[(ySelf + xRight) * 4] / 255;
+      const hU = height[(yUp + x) * 4] / 255;
+      const hD = height[(yDown + x) * 4] / 255;
+      let nx = -(hR - hL) * strength;
+      let ny = (hD - hU) * strength;
+      const inv = 1 / Math.sqrt(nx * nx + ny * ny + 1);
+      nx *= inv;
+      ny *= inv;
+      const i = (ySelf + x) * 4;
+      normalData[i] = Math.round((nx * 0.5 + 0.5) * 255);
+      normalData[i + 1] = Math.round((ny * 0.5 + 0.5) * 255);
+      normalData[i + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      normalData[i + 3] = 255;
+    }
+  }
+  nctx.putImageData(normalImage, 0, 0);
+  const normalMap = new THREE.CanvasTexture(normalCanvas);
+  normalMap.name = 'tank-glass-normal-2k';
+  normalMap.colorSpace = THREE.NoColorSpace;
+  normalMap.wrapS = THREE.RepeatWrapping;
+  normalMap.wrapT = THREE.RepeatWrapping;
+  normalMap.anisotropy = 8;
+  normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+  normalMap.magFilter = THREE.LinearFilter;
+  normalMap.generateMipmaps = true;
+  normalMap.needsUpdate = true;
+
+  return { roughnessMap, normalMap };
+}
+
 /** Tiny paint pots / wire spool labels for the workbench. */
 export function createWorkbenchLabel(text, color) {
   const w = 256;
