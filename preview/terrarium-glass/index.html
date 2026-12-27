@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>玻璃缸精修 · 霓虹雨夜</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050b18'/%3E%3Cpath d='M32 8 56 32 32 56 8 32Z' fill='none' stroke='%236cecff' stroke-width='3'/%3E%3Cpath d='M18 36c5-11 11-16 19-16 4 0 7 2 9 5-3 8-8 14-16 14-4 0-8-1-11-4l-3 6' fill='none' stroke='%23f2fbff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+<style>
+:root { color-scheme: dark; --bg:#050912; --panel:#0a1220; --line:rgba(130,185,225,.16); --text:#dcebf7; --muted:#86a1b8; --cyan:#63e7ff; }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; background:var(--bg); color:var(--text); font-family:"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", system-ui, sans-serif; line-height:1.65; }
+a { color:var(--cyan); text-decoration:none; }
+a:hover { text-decoration:underline; }
+.hero { padding:64px clamp(22px,5vw,76px) 40px; background:radial-gradient(900px 400px at 14% 0%, rgba(57,206,255,.16), transparent 70%), radial-gradient(750px 380px at 90% 10%, rgba(255,76,200,.12), transparent 70%), radial-gradient(720px 340px at 42% 24%, rgba(255,210,154,.07), transparent 70%), linear-gradient(#07111d,#050912); border-bottom:1px solid var(--line); }
+.kicker { font-size:12px; letter-spacing:.24em; color:var(--cyan); opacity:.85; }
+h1 { font-size:clamp(30px,5vw,54px); margin:12px 0 10px; letter-spacing:.05em; }
+.lede { max-width:1050px; margin:0; color:#a8c1d5; font-size:15px; }
+.actions { display:flex; flex-wrap:wrap; gap:12px; margin:24px 0 28px; }
+.btn { display:inline-flex; align-items:center; gap:8px; padding:10px 18px; border:1px solid rgba(99,231,255,.38); border-radius:999px; background:rgba(20,45,68,.45); color:#c9f5ff; font-size:14px; }
+.btn:hover { text-decoration:none; border-color:rgba(99,231,255,.8); }
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); gap:12px; max-width:1240px; }
+.stat { border:1px solid var(--line); background:rgba(8,18,30,.65); border-radius:14px; padding:15px 17px; }
+.stat b { display:block; font-size:21px; color:#f2fbff; letter-spacing:.02em; }
+.stat span { font-size:12px; color:var(--muted); }
+main { width:min(1560px, calc(100% - 36px)); margin:0 auto; padding:45px 0 70px; }
+section.block { margin:0 0 58px; }
+.sec-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:10px 22px; margin:0 0 20px; }
+h2 { margin:0; font-size:clamp(22px,3vw,34px); letter-spacing:.06em; }
+h2 small { font-size:12px; letter-spacing:.18em; color:var(--muted); font-weight:400; margin-left:12px; }
+h3 { margin:0 0 12px; font-size:17px; color:#dff6ff; letter-spacing:.04em; }
+.sub { margin:0; color:var(--muted); font-size:14px; }
+.pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; margin:0 0 22px; }
+.pair-head { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:baseline; margin:0 0 10px; }
+.pair-head h3 { margin:0; }
+.pair-head span { color:var(--muted); font-size:13px; }
+.shot { margin:0; border:1px solid var(--line); border-radius:16px; background:var(--panel); overflow:hidden; }
+.shot img { width:100%; height:auto; display:block; }
+.shot figcaption { padding:12px 15px 14px; display:flex; flex-direction:column; gap:3px; }
+.shot b { font-size:14px; color:#e8f6ff; }
+.shot span { font-size:12px; color:var(--muted); }
+.hero-shot { margin:0; border:1px solid var(--line); border-radius:18px; overflow:hidden; background:var(--panel); }
+.hero-shot img { width:100%; height:auto; display:block; }
+.hero-shot figcaption { padding:13px 16px 15px; color:var(--muted); font-size:13px; }
+.hero-shot b { color:#e8f6ff; }
+.wide-shot { margin:0 0 18px; border:1px solid var(--line); border-radius:16px; background:var(--panel); overflow:hidden; }
+.wide-shot img { width:100%; display:block; }
+.wide-shot figcaption { padding:12px 16px 14px; color:var(--muted); font-size:13px; }
+.wide-shot b { color:#e8f6ff; }
+.note { margin:16px 0 0; color:var(--muted); font-size:13px; }
+.note strong { color:#b7d7ea; font-weight:600; }
+.copy-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:16px; }
+.copy-card { border:1px solid var(--line); border-radius:16px; padding:20px 21px; background:linear-gradient(160deg, rgba(15,30,48,.8), rgba(7,14,24,.8)); }
+.copy-card h3 { margin:0 0 10px; }
+.copy-card p, .copy-card li { color:#a8c0d3; font-size:13px; }
+.copy-card ul { margin:0; padding-left:18px; }
+.copy-card li + li { margin-top:6px; }
+.table-wrap { margin-top:16px; border:1px solid var(--line); border-radius:16px; overflow:auto; background:var(--panel); }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th, td { padding:12px 16px; text-align:left; border-bottom:1px solid rgba(120,170,210,.1); vertical-align:top; }
+th { color:#a8c6dc; font-weight:600; background:rgba(15,30,48,.7); white-space:nowrap; }
+td:last-child { color:#e6f7ff; }
+code { font-family:"SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size:.9em; color:#bdeeff; }
+footer { border-top:1px solid var(--line); padding:28px clamp(22px,5vw,76px) 48px; color:var(--muted); font-size:13px; background:#04080f; }
+footer a { color:#9edff1; }
+@media (max-width: 900px) {
+  .pair { grid-template-columns:1fr; }
+  .hero { padding-top:42px; }
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="kicker">NEON RAIN · TERRARIUM GLASS · 2026-12</div>
+  <h1>让玻璃真正像玻璃</h1>
+  <p class="lede">本轮只精修桌面玻璃观赏缸的玻璃材质、微表面与玻璃/木底座接缝。缸体尺寸、3 mm 玻璃厚度、舱内城市、房间、旧机位、工作台交互与 43 件 Asset Lab 资产均保持原样；新增的是 2K 程序化粗糙度/法线微细节、世界空间 UV、视图相关的 Fresnel 透明度和一圈深色硅胶密封条。</p>
+  <div class="actions">
+    <a class="btn" href="../../index.html">打开主场景 ↗</a>
+    <a class="btn" href="../desk-interactions/index.html">上一阶段 · 交互图库 ↗</a>
+    <a class="btn" href="../desk-terrarium/index.html">玻璃缸阶段图库 ↗</a>
+    <a class="btn" href="../../admin.html">打开物件管理台 ↗</a>
+  </div>
+  <div class="stats">
+    <div class="stat"><b>2048² × 2</b><span>程序化粗糙度 / 法线贴图</span></div>
+    <div class="stat"><b>0.0319</b><span>平均粗糙度（基底 0.0275）</span></div>
+    <div class="stat"><b>420 mm</b><span>世界空间 UV 铺贴尺寸</span></div>
+    <div class="stat"><b>+1</b><span>直接渲染 draw call（2616.5 → 2617.5）</span></div>
+    <div class="stat"><b>−0.5%</b><span>同环境直接渲染均帧（34.1 → 33.9 ms）</span></div>
+    <div class="stat"><b>43</b><span>Asset Lab 卡片（未改共享工厂）</span></div>
+  </div>
+</header>
+<main>
+  <section class="block" id="hero">
+    <div class="sec-head"><h2>当前默认缸景 <small>AFTER</small></h2><p class="sub">1600×900 · HUD 可见 · 悬停笔记本提示 · 夜景 · 最高画质</p></div>
+    <figure class="hero-shot">
+      <a href="hero.jpg" target="_blank" rel="noopener"><img src="hero.jpg" alt="精修后的桌面玻璃缸夜景"></a>
+      <figcaption><b>精修后的默认缸景</b>：玻璃表面从“几乎透明的平面”变为带有菲涅尔边缘、环境反射、轻微起伏和擦拭/指纹痕迹的 3 mm 玻璃壁；城市、工作台与所有交互保持原样。</figcaption>
+    </figure>
+  </section>
+
+  <section class="block" id="before-after">
+    <div class="sec-head"><h2>同机位前后对比 <small>BEFORE / AFTER</small></h2><p class="sub">before 为本轮起始 main f5e0cf5 上重新拍摄，不是复用旧图。两组相机均为 1600×900、DPR 1、最高画质、HUD 隐藏；动态城市元素（雨、车流、招牌）保留了各自加载相位，玻璃材质差异是静态对比重点。</p></div>
+    <div class="pair-head"><h3>远景 · 默认缸景</h3><span>相机 [580, 530, 1340] → 目标 [0, 95, -60] · FOV 42</span></div>
+    <div class="pair">
+      <figure class="shot"><a href="before-far.jpg" target="_blank" rel="noopener"><img loading="lazy" src="before-far.jpg" alt="精修前的默认缸景"></a><figcaption><b>精修前</b><span>玻璃几乎只靠暗环境反射与 0.06 透明度</span></figcaption></figure>
+      <figure class="shot"><a href="after-far.jpg" target="_blank" rel="noopener"><img loading="lazy" src="after-far.jpg" alt="精修后的默认缸景"></a><figcaption><b>精修后</b><span>更强的掠射反射、世界尺度微细节与密封底圈</span></figcaption></figure>
+    </div>
+    <div class="pair-head"><h3>近景 · 玻璃表面</h3><span>相机 [320, 250, 640] → 目标 [0, 80, 20] · FOV 40</span></div>
+    <div class="pair">
+      <figure class="shot"><a href="before-near.jpg" target="_blank" rel="noopener"><img loading="lazy" src="before-near.jpg" alt="精修前的玻璃缸近景"></a><figcaption><b>精修前</b><span>均匀光滑的透明平面，边缘细节较弱</span></figcaption></figure>
+      <figure class="shot"><a href="after-near.jpg" target="_blank" rel="noopener"><img loading="lazy" src="after-near.jpg" alt="精修后的玻璃缸近景"></a><figcaption><b>精修后</b><span>擦拭弧线、指纹/划痕粗糙度与菲涅尔边缘可见，城市仍可读</span></figcaption></figure>
+    </div>
+    <p class="note"><strong>观察建议：</strong>近景里看左侧前玻璃的柔和擦痕、顶面反射的冷暖变化，以及玻璃与胡桃木底座之间的深色硅胶圈；远景里看缸体边缘和两侧反射的层次。城市内的主体配色、楼群位置、灯光与构图没有调整。</p>
+  </section>
+
+  <section class="block" id="maps">
+    <div class="sec-head"><h2>2K 玻璃微细节 <small>PROCEDURAL MAPS</small></h2><p class="sub">同一张可平铺的缺陷高度图同时驱动粗糙度与法线：粗糙度直接使用灰度高度图，法线由同一高度场做 Sobel 求得。</p></div>
+    <figure class="wide-shot"><a href="maps.jpg" target="_blank" rel="noopener"><img loading="lazy" src="maps.jpg" alt="程序化玻璃粗糙度与法线贴图预览"></a><figcaption><b>粗糙度/缺陷高度图与切线空间法线图</b> · 2048×2048 · 420 mm 世界空间平铺 · 地图基底 0.08 × 材质标量 0.35 → 基础粗糙度约 0.0275。</figcaption></figure>
+    <div class="copy-grid">
+      <article class="copy-card">
+        <h3>为什么不用 transmission</h3>
+        <p>Three.js 的 <code>transmission</code> 会额外渲染一遍不透明场景到透射目标，直接抬高整个工作室场景的成本。这里沿用透明 + 清漆方案，并用 Fresnel 透明度和法线微扰获得“玻璃厚度”的反射可读性，而不是用昂贵折射或虚假发光。</p>
+      </article>
+      <article class="copy-card">
+        <h3>物理材质</h3>
+        <p><code>MeshPhysicalMaterial</code>：ior 1.5、metalness 0、透明 0.07、清漆 1、清漆粗糙度 0.35、环境反射 1.28、normalScale 0.22、clearcoatNormalScale 0.14；粗糙度/清漆粗糙度都接收同一张高度图，法线与清漆法线共享同一张切线空间法线图。</p>
+      </article>
+      <article class="copy-card">
+        <h3>微细节内容</h3>
+        <p>低幅度玻璃起伏、大范围手印/油膜、干擦弧线、少量极限指纹弧、细划痕和稀疏尘埃。平均粗糙度 0.0319，最大值约 0.218（来自尘埃/局部脏污），基础值 0.0275。</p>
+      </article>
+      <article class="copy-card">
+        <h3>UV 与分辨率</h3>
+        <p>五块玻璃按法线主轴做世界空间三平面 UV，每 420 mm 重复一个瓷砖；每块玻璃有不同 UV 偏移，避免同一污渍在五面重复。两张贴图与颜色空间（法线/粗糙度为线性）、mipmap、各向异性过滤统一。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="block" id="seal">
+    <div class="sec-head"><h2>玻璃与底座的接缝 <small>SEAL &amp; CONTACT</small></h2><p class="sub">新增 4 条深色硅胶密封条，压在玻璃与胡桃木底座之间；它是可读的密封线，也遮住了玻璃直接落在木面上的硬接触缝。</p></div>
+    <div class="pair">
+      <figure class="shot"><a href="seal-before.jpg" target="_blank" rel="noopener"><img loading="lazy" src="seal-before.jpg" alt="精修前的玻璃与底座接触"></a><figcaption><b>精修前</b><span>玻璃直接落在木底座上，接缝较空</span></figcaption></figure>
+      <figure class="shot"><a href="seal-after.jpg" target="_blank" rel="noopener"><img loading="lazy" src="seal-after.jpg" alt="精修后的玻璃与底座密封条"></a><figcaption><b>精修后</b><span>深色橡胶密封条包住底部边缘，接触关系更完整</span></figcaption></figure>
+    </div>
+    <p class="note">密封条使用独立的深色高粗糙度标准材质，位于四边玻璃与底座之间，合并进房间静态材质组；因此只增加 1 个 draw call（+1200 三角面）。没有移动或缩放玻璃、底座与缸内城市。</p>
+  </section>
+
+  <section class="block" id="implementation">
+    <div class="sec-head"><h2>实现要点 <small>IMPLEMENTATION</small></h2><p class="sub">改动集中在 <code>src/terrarium.js</code> 的玻璃材质与接缝，以及 <code>src/deskTextures.js</code> 的 2K 程序化微细节图。</p></div>
+    <div class="copy-grid">
+      <article class="copy-card">
+        <h3>Fresnel 透明度</h3>
+        <p>在 <code>MeshPhysicalMaterial</code> 的片元着色器里，根据视角与法线夹角增加掠射角透明度，让边缘/侧壁比正中更“有玻璃感”；没有额外透明层、没有大面 emissive，也没有修改 PBR 反射公式。</p>
+      </article>
+      <article class="copy-card">
+        <h3>粗糙度与法线同源</h3>
+        <p>2K 高度画布同时生成灰度粗糙度贴图和 Sobel 切线空间法线贴图，粗糙度贴图的绿色通道被 Three.js 读取。颜色空间为 <code>NoColorSpace</code>，正常 mipmap 与 8× 各向异性过滤，可平铺。</p>
+      </article>
+      <article class="copy-card">
+        <h3>世界空间 UV</h3>
+        <p>在合并前为五块玻璃重写 UV：按主导法线轴投影到世界坐标，每块玻璃再偏移一个不同的小数；420 mm 一块瓷砖使前/侧/顶面保持相同物理尺度的擦拭和指纹，不会因长宽不同而拉伸。</p>
+      </article>
+      <article class="copy-card">
+        <h3>保留与回归</h3>
+        <p>城市、房间、灯光、旧机位、轮滚穿越、台灯/屏幕/键盘/马克杯/盆栽/笔记本交互、43 件 Asset Lab 共享资产均未改。画质链路仍使用 4× MSAA + GTAO + Bloom + SMAA。</p>
+      </article>
+      <article class="copy-card">
+        <h3>扫描贴图说明</h3>
+        <p>本轮没有引入外部扫描贴图。检索 Poly Haven 未找到与透明陈列缸匹配的指纹/擦拭/水痕微表面 CC0 素材；透明玻璃没有有意义的 albedo 扫描，强行套用不透明污渍贴图会违背物理材质。为保证离线、双击打开和零外部资源，采用同源程序化 2K normal/roughness。</p>
+      </article>
+      <article class="copy-card">
+        <h3>可调参数</h3>
+        <p>材质参数在 <code>src/terrarium.js</code> 的 <code>mat.glass</code>；细节生成在 <code>src/deskTextures.js</code> 的 <code>createGlassSurfaceMaps</code>（种子 731）；铺贴尺寸为 <code>GLASS_DETAIL_TILE_MM</code>（420 mm）；玻璃与底座的密封条尺寸在 <code>tank-gasket-*</code> 附近。</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="block" id="validation">
+    <div class="sec-head"><h2>验证与性能 <small>VALIDATION</small></h2><p class="sub">同一浏览器与 Tabbit 软件渲染环境中的 before/after；场景与 Asset Lab 回归。</p></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>项目</th><th>结果</th></tr></thead>
+        <tbody>
+          <tr><td>构建</td><td><code>npm run build</code> 通过；<code>dist/app.js</code> 与 <code>dist/admin.js</code> 已更新；控制台 0 error / 0 warning。</td></tr>
+          <tr><td>场景几何/材质</td><td>1331 → 1332 个网格对象；568 → 569 个材质；69 → 71 张场景贴图引用；72 个 Sprite 不变；房间合并 11 组 / 77 个网格 → 12 组 / 81 个网格。</td></tr>
+          <tr><td>玻璃贴图</td><td>2 张 2048² 线性贴图；同源 420 mm 可平铺；法线/粗糙度颜色空间与 UV 一致；平均粗糙度 0.0319，基础 0.0275，最大约 0.218。</td></tr>
+          <tr><td>主场景与交互</td><td>默认缸景、三时段、旧机位切换、<code>R</code>、滚轮穿越与六个物件交互仍可用；无共享城市资产变更。</td></tr>
+          <tr><td>Asset Lab</td><td>43 张资产卡片仍加载；初始资产正常；共享工厂未改动。</td></tr>
+          <tr><td>窄屏</td><td>390×844 与 320×568 仍无横向溢出，四个视角按钮与时段按钮可见。</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>直接场景渲染</th><th>before（main f5e0cf5）</th><th>after（本轮）</th><th>变化</th></tr></thead>
+        <tbody>
+          <tr><td>绘制调用</td><td>2616.5</td><td>2617.5</td><td>+1</td></tr>
+          <tr><td>三角面</td><td>1,749,842.5</td><td>1,751,042.5</td><td>+1,200</td></tr>
+          <tr><td>均帧（ms，20 帧平均）</td><td>34.1</td><td>33.9</td><td>−0.5%</td></tr>
+          <tr><td>Renderer 资源</td><td>geometries 1309 / textures 200 / programs 105</td><td>1310 / 202 / 107</td><td>+1 / +2 / +2</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note"><strong>测量条件：</strong>Tabbit 本地软件渲染、<code>renderer.render</code>、1600×900、DPR 1、4096 主光阴影、不含 GTAO/Bloom/SMAA 后处理；before/after 两个页面在同一浏览器实例中交错，各自 4 个采样、每个采样 20 帧取平均。该环境短采样波动明显；同机位时玻璃的材质差异仍可在远景与近景确认。性能门槛为 ≤10% draw calls / ≤15% 直接渲染时间，本轮为 +0.04% / −0.5%，均在门槛内。</p>
+  </section>
+</main>
+<footer>
+  制作：Neon Rain 本地项目 · 截图来自同一功能工作树（feat/terrarium-glass）的 Tabbit 软件渲染 · 1600×900 / DPR 1 / 最高画质档（HUD 隐藏） · <a href="../../README.md">README</a> · <a href="../desk-interactions/index.html">上一阶段 · 交互图库</a>
+</footer>
+</body>
+</html>

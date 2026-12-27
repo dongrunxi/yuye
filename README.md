@@ -2,13 +2,13 @@
 
 用 Three.js 实时搭建的赛博朋克雨夜城市，可在夜晚、黄昏与白天之间切换；灵感来自参考图里的雨夜街道、悬浮鲸鱼、霓虹招牌、磁浮列车和骑手。
 
-当前默认视角是一间室内工作室里、放在工作桌上的**玻璃观赏缸**：整座城市原样封在缸内。滚轮在缸景与缸内之间双向穿越；工作台上的台灯、显示器、键盘、马克杯、盆栽与笔记本支持点击交互，其中笔记本会在新标签页打开指定的 Assignment 5 作品集。原来的街景 / 天际线 / 俯瞰没有删除，时段、Asset Lab、后期与渲染系统继续共用。
+当前默认视角是一间室内工作室里、放在工作桌上的**玻璃观赏缸**：整座城市原样封在缸内。本轮完成了玻璃缸的 PBR 玻璃精修——2K 程序化粗糙度/法线微表面、Fresnel 掠射透明度、世界空间 UV、玻璃与胡桃木底座之间的硅胶密封条。滚轮在缸景与缸内之间双向穿越；工作台上的台灯、显示器、键盘、马克杯、盆栽与笔记本支持点击交互，其中笔记本会在新标签页打开指定的 Assignment 5 作品集。原来的街景 / 天际线 / 俯瞰没有删除，时段、Asset Lab、后期与渲染系统继续共用。
 
 所有建筑、招牌、贴图、人物、载具、雨雾以及新的玻璃缸、桌面和工作室都由代码在浏览器里即时生成，场景运行时没有外部模型、贴图或网络依赖；只有点击笔记本时会按用户要求在新标签页打开外部作品集链接。
 
 同一个项目还带一个 **物件管理台 Asset Lab**：把主场景里的每一件物体单独放进玻璃展示盒，再“拎出来”放到干净暗场里旋转、缩放、逐件检查。管理台与主场景共用同一套构建工厂，不是另一份模型。
 
-![默认桌面玻璃缸夜景：悬停笔记本时显示打开作品集的提示](preview/desk-interactions/hero.jpg)
+![精修后的默认桌面玻璃缸夜景：悬停笔记本时显示打开作品集的提示](preview/terrarium-glass/hero.jpg)
 
 ## 打开方式
 
@@ -65,11 +65,33 @@ npm run build        # 重新生成 dist/app.js + dist/admin.js（压缩版）
 
 展示时的归一化（统一缩放到展台大小、把物体底面对齐地面、把带招牌的立面转向镜头）只发生在管理台内部，不会改动主场景中的对象参数。列车在展台里会冻结在一帧，飞行器会隐藏运动光轨；其余可动部分仍由各自捕获的更新器驱动。
 
-> 本次新增的玻璃缸、桌面和工作室是主场景的室内舞台，不进入 43 件共享物件目录；管理台仍是原来的 43 件。
+> 缸景里的玻璃缸、桌面和工作室是主场景的室内舞台，不进入 43 件共享物件目录；管理台仍是原来的 43 件。
 
-## 工作台交互与滚轮穿越（当前阶段 · 2026-12）
+## 玻璃缸材质精修（当前阶段 · 2026-12）
 
-当前缸景支持用滚轮在缸外与缸内之间双向穿越，并给工作台上的物件加入点击交互。完整前后对比、交互状态图、实现要点与性能数据见 [preview/desk-interactions/index.html](preview/desk-interactions/index.html)。
+本轮按《三维模型精修规范》只精修玻璃缸的玻璃材质、微表面与玻璃/木底座接缝，不改城市共享资产、房间、交互、旧机位或 43 件 Asset Lab 工厂。完整 2K 贴图预览、同机位近景/远景前后对比、密封条细节与性能记录见 [preview/terrarium-glass/index.html](preview/terrarium-glass/index.html)。
+
+| 精修前 · 默认缸景 | 精修后 · 默认缸景 |
+| --- | --- |
+| ![玻璃精修前的默认缸景](preview/terrarium-glass/before-far.jpg) | ![玻璃精修后的默认缸景](preview/terrarium-glass/after-far.jpg) |
+
+| 精修前 · 玻璃近景 | 精修后 · 玻璃近景 |
+| --- | --- |
+| ![玻璃精修前的近景](preview/terrarium-glass/before-near.jpg) | ![玻璃精修后的近景](preview/terrarium-glass/after-near.jpg) |
+
+![程序化玻璃粗糙度与法线微细节贴图](preview/terrarium-glass/maps.jpg)
+
+- **玻璃 PBR**：`MeshPhysicalMaterial`，ior 1.5、metalness 0、透明 0.07、清漆 1、清漆粗糙度 0.35、环境反射 1.28、normalScale 0.22、clearcoatNormalScale 0.14；粗糙度和清漆粗糙度共用同一张 2K 高度图，法线和清漆法线共用同一张切线空间法线图。保留原有 3 mm 玻璃厚度、圆角和 472 × 608 × 185 mm 缸体比例。
+- **2K 微表面**：`src/deskTextures.js` 的 `createGlassSurfaceMaps` 用 2048² 可平铺高度图同时生成粗糙度与法线（Sobel），包含轻微起伏、手印/油膜、干擦弧线、少量指纹弧、划痕和稀疏尘埃。平均粗糙度 0.0319、基础 0.0275、最大值约 0.218；五块玻璃使用 420 mm 世界空间三平面 UV 和不同偏移，避免拉伸与五面重复。粗糙度与法线均为 `NoColorSpace`，带 mipmap 与 8× 各向异性。
+- **视角相关透明度**：在物理材质的片元着色器中按视角/法线夹角加强掠射角的透明度（Fresnel），让玻璃边缘与侧壁读起来像 3 mm 玻璃；不使用额外透明层或假发光。没有采用 `transmission`，因为它会新增一遍不透明场景渲染目标，成本高于本项目的性能门槛；透明 + 清漆 + 法线微扰更符合当前场景。
+- **密封与接缝**：新增四条深色高粗糙度橡胶密封条，补齐玻璃与胡桃木底座之间的接触缝，全部合并进房间静态材质组。只增加 1 个 draw call 和 1,200 个三角面。
+- **扫描贴图说明**：本轮没有引入外部扫描贴图或新依赖。检索 Poly Haven 未找到匹配透明陈列缸的指纹/擦拭/水痕 CC0 微表面素材；透明玻璃没有有意义的 albedo 扫描，套用不透明脏污会破坏物理材质与整体风格。为保持离线、双击打开和零外部资源，采用同源程序化 2K normal/roughness；细节生成与来源均在代码和本图中记录。
+- **性能与回归**：场景网格 1331 → 1332、材质 568 → 569、场景贴图引用 69 → 71、Sprite 72 → 72；房间合并 11 组 / 77 网格 → 12 组 / 81 网格。直接场景渲染（`renderer.render`，1600×900、DPR 1、4096 主光阴影，不含 GTAO/Bloom/SMAA 后处理）在同一 Tabbit 软件渲染环境中交错采样：绘制调用 2616.5 → 2617.5（+1）、三角面 1,749,842.5 → 1,751,042.5（+1,200）、20 帧均帧 34.1 → 33.9 ms（−0.5%），在 ≤10% / ≤15% 门槛内。加载时间约 14.9 s → 14.8 s，控制台 0 error / 0 warning；主场景三时段、旧机位、滚轮穿越与六个物件交互仍可用，Asset Lab 仍为 43 张资产卡片，390/320 窄屏无横向溢出。
+- **证据边界**：before 是本轮起始 main f5e0cf5 上重新拍摄的 1600×900 / DPR 1 / 最高画质 / HUD 隐藏截图，不是复用旧阶段图。远景相机为 `[580,530,1340] → [0,95,-60]`、FOV 42；近景为 `[320,250,640] → [0,80,20]`、FOV 40。动态雨/车流/招牌保留各自加载相位；同机位对比重点看玻璃静态材质差异。玻璃缸不属于 Asset Lab 的 43 件城市物件，因此近景使用主场景固定机位而非 Asset Lab 展示盒。
+
+## 工作台交互与滚轮穿越（上一阶段 · 2026-12）
+
+上一阶段为缸景加入了滚轮穿缸与工作台物件点击交互。完整前后对比、交互状态图、实现要点与性能数据见 [preview/desk-interactions/index.html](preview/desk-interactions/index.html)。
 
 | 缸景推近到相机下限 | 穿缸后落在缸内街景 |
 | --- | --- |
@@ -142,7 +164,7 @@ npm run build        # 重新生成 dist/app.js + dist/admin.js（压缩版）
 
 ## 场景里有什么
 
-- **玻璃观赏缸与工作室**：472 × 608 × 185 mm 缸体、胡桃木底座、黄铜包边与铭牌、细金属框、合页把手；缸内是原尺寸城市。缸外是工作台、显示器、机械键盘、鼠标、速写本、马克杯、盆栽、台灯、吸音木格栅、蓝图与一整面雨窗。台灯、显示器、键盘、马克杯、盆栽与速写本可点击交互；速写本会打开 Assignment 5 作品集。
+- **玻璃观赏缸与工作室**：472 × 608 × 185 mm 缸体、胡桃木底座、黄铜包边与铭牌、细金属框、合页把手；缸内是原尺寸城市。玻璃壁在本轮加入了 2K 程序化粗糙度/法线、Fresnel 掠射透明度、世界空间 UV 与底部硅胶密封条；缸外是工作台、显示器、机械键盘、鼠标、速写本、马克杯、盆栽、台灯、吸音木格栅、蓝图与一整面雨窗。台灯、显示器、键盘、马克杯、盆栽与速写本可点击交互；速写本会打开 Assignment 5 作品集。
 - **主塔**：三层退台加天线，正立面挂满大幅霓虹牌，青色结构灯带勾出塔身轮廓；塔冠新增检修走道、栏杆、附属天线和航空警示灯。
 - **全息鲸鱼**：参数曲面身体、分节甲片、裙鳍、层次化尾鳍、胸鳍、背鳍、眼与嘴线；菲涅尔边缘光、扫描线、稀疏网格和信号故障效果；会缓慢摆尾、起伏和呼吸。
 - **湿路面**：实时平面镜像反射 + 自定义着色器，混合积水遮罩、雨后涟漪、竖向拖影、拉丝反光和柏油颗粒；标线新增磨损漆面层次。
@@ -164,21 +186,22 @@ npm run build        # 重新生成 dist/app.js + dist/admin.js（压缩版）
   <img src="preview/mobile.jpg" alt="手机竖屏效果" width="300" />
 </p>
 
-更多时段、固定机位阶段对比和参数验证见 [preview/lighting-upgrade/index.html](preview/lighting-upgrade/index.html)；当前交互阶段、滚轮穿越、物件状态与同机位前后的完整图库见 [preview/desk-interactions/index.html](preview/desk-interactions/index.html)。
+更多时段、固定机位阶段对比和参数验证见 [preview/lighting-upgrade/index.html](preview/lighting-upgrade/index.html)；当前玻璃精修阶段的 2K 微表面、同机位近景/远景与性能证据见 [preview/terrarium-glass/index.html](preview/terrarium-glass/index.html)；上一阶段交互图库见 [preview/desk-interactions/index.html](preview/desk-interactions/index.html)。
 
 ## 技术实现
 
 - **渲染**：Three.js 0.169 / WebGL 2，ACES Filmic 色调映射；EffectComposer 链路为 RenderPass → GTAO → UnrealBloomPass（0.16 / 0.35 / 0.85）→ 自定义调色/色散/颗粒 → OutputPass → SMAA，场景渲染目标使用 4× MSAA。
 - **光照**：程序化天空调色板与 PMREM 环境贴图按夜晚 / 黄昏 / 白天切换；主光、辅光、hemi、霓虹点光和环境强度在 `src/lighting.js` 内按模式配置，`src/environment.js` 负责本地 HDR 环境烘焙。
 - **反射**：PBR 材质同时接收 PMREM 环境反射和实时平面镜像；`Reflector` 渲染到 768×384 半精度 HDR 目标，路面着色器通过投影矩阵采样，并以半速刷新镜像以节省帧时间。
-- **程序化贴图**：全部由 Canvas 2D 生成，包括窗格、多种灯牌版式、店面、自动售货机、列车窗、外卖箱、路牌、湿路面铺装等。
+- **玻璃材质**：`src/terrarium.js` 的 `mat.glass` 使用 `MeshPhysicalMaterial`（ior 1.5、metalness 0、透明 0.07、清漆 1、清漆粗糙度标量 0.35、环境反射 1.28），同一张 2K 程序化高度图同时作为粗糙度和清漆粗糙度输入，一张由它导出的切线空间法线图同时作用于法线与清漆法线。片元着色器只增加基于视角的 Fresnel 透明度，不使用额外透明层或假发光；没有启用 `transmission`，避免额外场景透射 Pass。`src/deskTextures.js` 的 `createGlassSurfaceMaps` 生成这组 2048² 贴图；玻璃使用由 `remapGlassUVs` 重写的 420 mm 世界空间三平面 UV，四边底部加了合并进静态房间的深色橡胶密封条。
+- **程序化贴图**：全部由 Canvas 2D 生成，包括窗格、多种灯牌版式、店面、自动售货机、列车窗、外卖箱、路牌、湿路面铺装，以及本轮玻璃的粗糙度/法线微细节。没有外部扫描贴图或新依赖；原因见上方玻璃精修章节。
 - **几何**：建筑生成时把窗格按开间/层数写进 UV；鲸鱼身体由参数曲面直接生成顶点；路缘、栏杆、灯带、桥体等使用合并几何。
 - **动画**：`Clock` 驱动统一更新器；招牌、雨、蒸汽、鲸鱼、列车、飞行器、骑手、风挡和行人各有独立动画。缸景交互新增了马克杯热气的 5 个 Sprite 更新，以及盆栽叶片/茎的顶点微风 uniform。
 - **交互**：`src/main.js` 在 `window` 捕获阶段监听滚轮，在 OrbitControls 之前读取距离，触发既有呈现切换；`src/terrarium.js` 在合并后创建 6 个不可见命中盒，并提供 `getInteractionLabel`、`triggerInteraction` 与 `getInteractionState`。台灯、显示器、键盘、马克杯、盆栽和笔记本的状态集中在控制器中；笔记本使用 `window.open(..., '_blank', 'noopener,noreferrer')`。
-- **性能**：城市本体仍约 1,282 个网格对象、76.3 万三角面；建筑、招牌和街具的静态细节仍在构建时按材质合并。缸景新增的玻璃缸、房间和工作台属于 layer 2，静态网格在构建时按材质合并（房间对象 107 → 43），旧街景不渲染房间；本轮追加 6 个不可见命中盒与 5 个默认隐藏的热气 Sprite，不增加待机态绘制调用；无关细节放在反射层之外，HDR 镜像半速刷新。帧率持续偏低时自动分两级降档：第一档把主光阴影降到 2048、GTAO 降到 8 采样；第二档把阴影降到 1024、关闭 GTAO 与 SMAA，并把像素比降到 0.82。桌面最高档使用 4096 阴影、GTAO 16 采样与 SMAA；窄屏 / 触摸设备初始使用 2048 阴影。
+- **性能**：城市本体仍约 1,282 个网格对象、76.3 万三角面；建筑、招牌和街具的静态细节仍在构建时按材质合并。缸景新增的玻璃缸、房间和工作台属于 layer 2，静态网格在构建时按材质合并（房间对象 107 → 43），旧街景不渲染房间；交互阶段追加 6 个不可见命中盒与 5 个默认隐藏的热气 Sprite，不增加待机态绘制调用；玻璃精修阶段新增 2 张 2K 线性微细节贴图和 1 条合并后的密封条网格组（+1 draw call / +1,200 三角面）。无关细节放在反射层之外，HDR 镜像半速刷新。帧率持续偏低时自动分两级降档：第一档把主光阴影降到 2048、GTAO 降到 8 采样；第二档把阴影降到 1024、关闭 GTAO 与 SMAA，并把像素比降到 0.82。桌面最高档使用 4096 阴影、GTAO 16 采样与 SMAA；窄屏 / 触摸设备初始使用 2048 阴影。
 - **响应式**：旧城市机位的竖屏仍使用原来的拉远机位与更大视场角；缸景竖屏使用 FOV 50（桌面 42），旧街景竖屏仍使用 FOV 67。窄屏隐藏次要 HUD，保留旋转、缩放、视角切换和说明；底部四个视角按钮与时段按钮在 320 px 宽度下也不溢出。
 
-模型精修阶段显著增加了几何细节（主场景三角面约为 v1.0.0 基线的 4.3 倍）。当时在本地 Tabbit 软件渲染、1600×900、DPR 1、直接调用 `renderer.render` 的回归测试中，单帧耗时由基线的约 25.5 ms 增至约 35.3 ms；那是模型精修阶段的同环境记录。后续光影升级加入了 4096 主光阴影、GTAO、SMAA 等完整渲染链路，阶段数据记录在 [preview/lighting-upgrade/index.html](preview/lighting-upgrade/index.html)；桌面缸景阶段的旧街景回归、房间合并和直接渲染对比记录在 [preview/desk-terrarium/index.html](preview/desk-terrarium/index.html)；本轮交互与滚轮穿越的同环境性能与回归记录在 [preview/desk-interactions/index.html](preview/desk-interactions/index.html)。这些数据只用于同环境对比，不代表独立显卡上的实时帧率。页面仍保留性能自适应降档；对细节和速度的取舍可在 `src/` 的工厂函数、`src/terrarium.js` 与 `src/lighting.js` 中继续调整。
+模型精修阶段显著增加了几何细节（主场景三角面约为 v1.0.0 基线的 4.3 倍）。当时在本地 Tabbit 软件渲染、1600×900、DPR 1、直接调用 `renderer.render` 的回归测试中，单帧耗时由基线的约 25.5 ms 增至约 35.3 ms；那是模型精修阶段的同环境记录。后续光影升级加入了 4096 主光阴影、GTAO、SMAA 等完整渲染链路，阶段数据记录在 [preview/lighting-upgrade/index.html](preview/lighting-upgrade/index.html)；桌面缸景阶段的旧街景回归、房间合并和直接渲染对比记录在 [preview/desk-terrarium/index.html](preview/desk-terrarium/index.html)；交互与滚轮穿越阶段的同环境性能与回归记录在 [preview/desk-interactions/index.html](preview/desk-interactions/index.html)；本轮玻璃材质的 2K 贴图、同机位前后对比与直接渲染对比记录在 [preview/terrarium-glass/index.html](preview/terrarium-glass/index.html)。这些数据只用于同环境对比，不代表独立显卡上的实时帧率。页面仍保留性能自适应降档；对细节和速度的取舍可在 `src/` 的工厂函数、`src/terrarium.js` 与 `src/lighting.js` 中继续调整。
 
 ## 目录结构
 
@@ -207,15 +230,16 @@ neon-rain-city/
 │  ├─ people.js        行人与雨伞、骑手、停靠摩托车
 │  ├─ weather.js       雨丝、蒸汽、地面薄雾
 │  ├─ sky.js           程序化夜空与云层
-│  ├─ terrarium.js     玻璃缸、工作室、工作台、缸景灯光、物件交互与呈现控制
-│  ├─ deskTextures.js  胡桃木、切垫、显示器、蓝图、铭牌、笔记本作品集页等程序化贴图
+│  ├─ terrarium.js     玻璃缸、玻璃 PBR 材质与接缝、工作室、工作台、缸景灯光、物件交互与呈现控制
+│  ├─ deskTextures.js  胡桃木、切垫、显示器、蓝图、铭牌、笔记本作品集页、玻璃微细节贴图
 │  ├─ merge.js         静态网格按材质合并工具
 │  └─ ...
 ├─ preview/            页面截图
 │  ├─ refinement/      模型精修前后对比图库（index.html + 43 件单品对比）
 │  ├─ lighting-upgrade/ 光影与渲染升级图库（最终画面、阶段对比、参数与验证）
-│  ├─ desk-terrarium/  上一阶段图库（缸景三时段、旧机位对比、细节与性能）
-│  └─ desk-interactions/ 当前阶段图库（滚轮穿越、物件交互、笔记本入口、同机位对比与性能）
+│  ├─ desk-terrarium/  玻璃缸与工作室阶段图库（缸景三时段、旧机位对比、细节与性能）
+│  ├─ desk-interactions/ 交互阶段图库（滚轮穿越、物件交互、笔记本入口、同机位对比与性能）
+│  └─ terrarium-glass/ 当前阶段图库（玻璃 PBR、2K 微表面、同机位近景/远景、密封条与性能）
 ├─ build.mjs           esbuild 构建脚本（两个入口）
 ├─ dev.mjs             监听源码 + 启动本地服务
 ├─ server.mjs          极简静态服务器（/ 与 /admin）
@@ -232,6 +256,7 @@ neon-rain-city/
 - **往物件管理台加一件东西**：在 `src/assetLibrary.js` 里注册一个条目，填好 `id / name / en / category / description / source / factory / create`，如果它需要翻转、朝向或特殊动画，再加 `orientY` / `animate`。管理台会自动把它放进物件库、搜索和属性面板。
 - **调整玻璃展示盒 / 展台（Asset Lab）**：`src/adminStudio.js` 的 `buildCase`（玻璃、框架、灯带）、`updateFloorAndLights`（灯光和地面光）和 `computeFitView`（不同屏宽下的自动取景）。
 - **调整缸景与工作室**：`src/terrarium.js` 控制缸体尺寸、玻璃、桌面/房间、灯位和窗雨；`src/deskTextures.js` 生成木纹、切垫、屏幕、蓝图与铭牌；`src/main.js` 的 `DESK_VIEW`、`DESK_CONTROLS`、`DESK_TARGET`、`DESK_AO`、`DESK_FOG_SCALE` 控制缸景机位与渲染适配。
+- **调整玻璃材质**：`src/terrarium.js` 的 `mat.glass` 控制颜色/透明度/ior/清漆/环境反射和 maps；Fresnel 片元注入紧跟材料定义。`src/deskTextures.js` 的 `createGlassSurfaceMaps` 控制瑕疵内容与种子，`GLASS_DETAIL_TILE_MM` 控制物理铺贴大小；`remapGlassUVs` 处理五面 UV，`tank-gasket-*` 处理底部密封条。
 - **调整滚轮穿越**：`src/main.js` 的 `DESK_CONTROLS.minDistance`、窗口级 wheel 监听以及 `veilTo(..., 'scale')` 控制穿越边界与目标机位；穿越时目标视图仍是原来的 `street` 素材，修改 `VIEWS` 即可换进入后的机位。
 - **调整工作台交互**：`src/terrarium.js` 的 `interactionBoxes`、`getInteractionLabel`、`triggerInteraction` 和 `getInteractionState` 集中处理命中、提示与状态；台灯、显示器、键盘 RGB、热气 Sprite 与盆栽顶点微风都在同一文件。笔记本 URL 是 `TERRARIUM.assignmentUrl`，页面上的红色作品集入口在 `src/deskTextures.js` 的 `createNotebookTexture`。
 - 修改源码后运行 `npm run build`，会同时更新 `dist/app.js` 与 `dist/admin.js`，刷新页面即可。

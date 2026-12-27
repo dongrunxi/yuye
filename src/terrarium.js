@@ -13,6 +13,8 @@ import {
   createBlueprintTexture,
   createKeyboardTexture,
   createNotebookTexture,
+  createGlassSurfaceMaps,
+  GLASS_DETAIL_TILE_MM,
 } from './deskTextures.js';
 
 /**
@@ -132,6 +134,28 @@ function stripUVToWorld(geometry, minX, minY, tile) {
   uv.needsUpdate = true;
 }
 
+function remapGlassUVs(geometry, tile, offsetU, offsetV) {
+  const position = geometry.attributes.position;
+  const normal = geometry.attributes.normal;
+  const uv = geometry.attributes.uv;
+  if (!position || !normal || !uv) return;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i);
+    const y = position.getY(i);
+    const z = position.getZ(i);
+    const ax = Math.abs(normal.getX(i));
+    const ay = Math.abs(normal.getY(i));
+    const az = Math.abs(normal.getZ(i));
+    // World-scaled triplanar UVs keep the glass detail at a consistent physical
+    // size across the front, back, sides and lid. The per-pane offset prevents
+    // adjacent panes from showing the exact same smudge in the same place.
+    if (ax >= ay && ax >= az) uv.setXY(i, z / tile + offsetU, y / tile + offsetV);
+    else if (ay >= ax && ay >= az) uv.setXY(i, x / tile + offsetU, z / tile + offsetV);
+    else uv.setXY(i, x / tile + offsetU, y / tile + offsetV);
+  }
+  uv.needsUpdate = true;
+}
+
 /**
  * Build the glass display tank, the studio room and the workbench props.
  *
@@ -191,6 +215,8 @@ export function buildTerrarium({ scene, sky }) {
   const blueprintMap = createBlueprintTexture();
   const keyboardMap = createKeyboardTexture();
   const notebookMap = createNotebookTexture();
+  const glassMaps = createGlassSurfaceMaps(2048);
+  const glassRimOpacity = { value: 0.22 };
 
   const mat = {
     deskWood: std({
@@ -259,6 +285,12 @@ export function buildTerrarium({ scene, sky }) {
       roughness: 0.26,
       metalness: 0.4,
       envMapIntensity: 0.7,
+    }),
+    gasket: std({
+      color: 0x07090c,
+      roughness: 0.82,
+      metalness: 0.02,
+      envMapIntensity: 0.16,
     }),
     brass: std({
       color: 0xa17b44,
@@ -407,20 +439,46 @@ export function buildTerrarium({ scene, sky }) {
       clearcoatRoughness: 0.03,
     }),
     glass: new THREE.MeshPhysicalMaterial({
-      color: 0x9ed4d8,
-      roughness: 0.035,
+      color: 0xa3d9d7,
+      roughness: 0.35,
+      roughnessMap: glassMaps.roughnessMap,
+      normalMap: glassMaps.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
       metalness: 0,
       ior: 1.5,
       transparent: true,
-      opacity: 0.06,
-      envMapIntensity: 1.0,
+      opacity: 0.07,
+      envMapIntensity: 1.28,
       depthWrite: false,
       side: THREE.FrontSide,
       fog: false,
       clearcoat: 1,
-      clearcoatRoughness: 0.025,
+      clearcoatRoughness: 0.35,
+      clearcoatRoughnessMap: glassMaps.roughnessMap,
+      clearcoatNormalMap: glassMaps.normalMap,
+      clearcoatNormalScale: new THREE.Vector2(0.14, 0.14),
     }),
   };
+
+  // Glass reflections already gain physical Fresnel energy through the PBR
+  // model, but a transparent pane's alpha stays nearly constant. Add a
+  // view-dependent alpha term so grazing panes and polished edges read as a
+  // visible 3 mm glass wall. Transmission is deliberately not used: it would
+  // force an extra opaque-scene render target/pass and break the performance
+  // gate for the whole studio scene.
+  mat.glass.onBeforeCompile = (shader) => {
+    shader.uniforms.uGlassRimOpacity = glassRimOpacity;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uGlassRimOpacity;')
+      .replace(
+        '#include <opaque_fragment>',
+        `float glassViewDot = saturate(abs(dot(normalize(normal), normalize(vViewPosition))));
+        float glassRim = pow(1.0 - glassViewDot, 2.4);
+        diffuseColor.a = clamp(diffuseColor.a + glassRim * uGlassRimOpacity, 0.0, 0.92);
+        #include <opaque_fragment>`,
+      );
+  };
+  mat.glass.customProgramCacheKey = () => 'neon-rain-tank-glass-fresnel';
 
   // A tiny procedural breeze, applied in the vertex stage so the merged plant
   // geometry stays untouched. The base of each blade/stem is stable; only the
@@ -532,6 +590,33 @@ export function buildTerrarium({ scene, sky }) {
     name: 'glass-top',
   });
   glassTop.renderOrder = 6;
+
+  // World-scaled UVs for the 2K glazing maps. Offsets are in tile units and
+  // only keep the five panes from repeating the same fingerprint/smudge at the
+  // same local position; 420 mm = 1.0 UV across every pane.
+  remapGlassUVs(glassFront.geometry, GLASS_DETAIL_TILE_MM, 0.0, 0.0);
+  remapGlassUVs(glassBack.geometry, GLASS_DETAIL_TILE_MM, 0.37, 0.21);
+  remapGlassUVs(glassLeft.geometry, GLASS_DETAIL_TILE_MM, 0.13, 0.47);
+  remapGlassUVs(glassRight.geometry, GLASS_DETAIL_TILE_MM, 0.61, 0.33);
+  remapGlassUVs(glassTop.geometry, GLASS_DETAIL_TILE_MM, 0.27, 0.59);
+
+  // A dark silicone gasket where the 3 mm panes meet the walnut plinth. It
+  // seals the glass/wood seam and hides the open gap that a direct hard contact
+  // would leave at grazing angles. The four strips merge into the room's
+  // static set; the tank's geometry and proportions are otherwise unchanged.
+  const tankSealY = tank.baseTop + 1.3;
+  addMesh(room, rounded(486, 2.6, 3.2, 1.25, 2), mat.gasket, 0, tankSealY, 200.4, {
+    name: 'tank-gasket-front',
+  });
+  addMesh(room, rounded(486, 2.6, 3.2, 1.25, 2), mat.gasket, 0, tankSealY, -416.4, {
+    name: 'tank-gasket-back',
+  });
+  addMesh(room, rounded(3.2, 2.6, 622, 1.25, 2), mat.gasket, 240.6, tankSealY, -108, {
+    name: 'tank-gasket-right',
+  });
+  addMesh(room, rounded(3.2, 2.6, 622, 1.25, 2), mat.gasket, -240.6, tankSealY, -108, {
+    name: 'tank-gasket-left',
+  });
 
   // Bronze frame around the glass, keeping the enclosure legible from far away.
   const frameTopY = 190.5;
